@@ -101,7 +101,7 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 
 2 cases lie outside these limits, and the setup does not check for them with the solid rheology:
 
-- **Equal densities.** The velocity takes a density contrast below about 1 kg m$^{-3}$ as 1 kg m$^{-3}$. With `phase_smoothing = "cubic_hermite"` and `separation_buoyancy = "mixture"` the law then has a second peak at a contrast of 0.88 to 0.95 kg m$^{-3}$. 2 of the 4 sets of tables have such a layer, at 5.4 GPa and 0.6 to 1.6 MPa thick. The error is at most 1.3 W m$^{-2}$ for a melt of 100 Pa s and crystals of 1 mm, and it grows as the melt viscosity falls.
+- **Equal densities.** The porosity takes a density contrast below about 1 kg m$^{-3}$ as 1 kg m$^{-3}$; the velocity keeps the true contrast. With `phase_smoothing = "cubic_hermite"` and `separation_buoyancy = "mixture"` the law then has a second peak at a contrast of 0.88 to 0.95 kg m$^{-3}$. 2 of the 4 sets of tables have such a layer, at 5.4 GPa and 0.6 to 1.6 MPa thick. The error is at most 1.3 W m$^{-2}$ for a melt of 100 Pa s and crystals of 1 mm, and it grows as the melt viscosity falls.
 - **`phi_visc_single` above 0.5.** The single-phase viscosity switches from solid to melt at this melt fraction, 0.5 by default. Close to 1 the switch lies within the smoothing next to the liquidus, and the flux can then be wrong by more than $10^4$ W m$^{-2}$. Keep it at 0.5 or below with the solid rheology and `separation_viscosity = "mixture"`.
 
 ## Limits
@@ -117,7 +117,7 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 
 **Where this is checked.** [Separation flux](../Validation/separation_flux.md).
 
-[^cite-abe1995]: Y. Abe, *Basic equations for evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., Tokyo, 215-230, 1995.
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2022]: D. J. Bower, K. Hakim, P. A. Sossi, P. Sanan, *[Retention of water in terrestrial magma oceans and carbon-rich early atmospheres](https://doi.org/10.3847/PSJ/ac5fb1)*, The Planetary Science Journal, 3, 93, 2022. [SciX](https://scixplorer.org/abs/2022PSJ.....3...93B/abstract).
 [^cite-burger2012]: R. Bürger, S. Diehl, S. Farås, I. Nopens, *[On reliable and unreliable numerical methods for the simulation of secondary settling tanks in wastewater treatment](https://doi.org/10.1016/j.compchemeng.2012.02.016)*, Computers & Chemical Engineering, 41, 93-105, 2012.
 [^cite-kynch1952]: G. J. Kynch, *[A theory of sedimentation](https://doi.org/10.1039/TF9524800166)*, Transactions of the Faraday Society, 48, 166-176, 1952.

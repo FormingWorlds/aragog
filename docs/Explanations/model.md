@@ -37,17 +37,17 @@ All fields vary with radius only; vector quantities reduce to their radial compo
 
 ### Optional mass coordinate $\xi$
 
-Aragog can run on a mesh that is uniform in radius (`mass_coordinates = false`) or uniform in mass coordinate $\xi$ (`mass_coordinates = true`). The mass coordinate is defined by
+Aragog builds its mesh in radius (`mass_coordinates = false`) or in the mass coordinate $\xi$ (`mass_coordinates = true`). The mass coordinate is defined by
 
 $$
-\xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{planet}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
+\xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{mantle}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
 $$
 
-where $\rho^*(r)$ is a pseudo-density profile derived from the configured pressure-density relation. In mass-coordinate mode the spatial radii at the basic nodes are recovered by a Newton solve at construction time so that $\xi$ is uniformly spaced. Spatial gradients are then converted via
+where $\rho^*(r)$ is a pseudo-density profile derived from the configured pressure-density relation and $\rho^*_\mathrm{mantle}$ is its mean over the mantle, from the CMB to the surface. In mass-coordinate mode the spatial radii at the basic nodes are recovered by a bracketed root search (Brent) at construction time. $\xi$ is uniformly spaced when neither end of the mesh is refined; by default the CMB end is. Spatial gradients are then converted via
 
 $$
 \frac{\partial \psi}{\partial r}
-= \frac{\rho^*(r)}{\rho^*_\mathrm{planet}}\left(\frac{r}{\xi}\right)^2 \frac{\partial \psi}{\partial \xi}.
+= \frac{\rho^*(r)}{\rho^*_\mathrm{mantle}}\left(\frac{r}{\xi}\right)^2 \frac{\partial \psi}{\partial \xi}.
 $$
 
 When `mass_coordinates = false`, $\xi$ is identified with $r$ and the chain rule above reduces to the identity.
@@ -81,11 +81,11 @@ $$
 F_\mathrm{conv} = -\rho T \kappa_h \frac{\partial S}{\partial r}.
 $$
 
-By default the mixing-length $\kappa_h$, the `kappah_floor` and the chemical eddy diffusivity $\kappa_c$ turn on smoothly over a few $w$ around $\partial S/\partial r = 0$, the instability criterion in the entropy formulation. Here $w$ is `energy.mlt_switch_width`, $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ by default ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)). A width $w > 0$ needs the convective threshold $D$ (`energy.convective_threshold`) to be 0.
+By default the mixing-length $\kappa_h$, the `kappah_floor` and the chemical eddy diffusivity $\kappa_c$ turn on smoothly over a few $w$ on the unstable side of $\partial S/\partial r = 0$, the instability criterion in the entropy formulation. Here $w$ is `energy.mlt_switch_width`, $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ by default ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)). A width $w > 0$ needs the convective threshold $D$ (`energy.convective_threshold`) to be 0.
 
 With $w = 0$ the switches of the mixing-length $\kappa_h$ and of the floor are hard masks, and $\kappa_c$ takes no weight. The mixing-length $\kappa_h$ is above 0 only where $\partial S/\partial r < 0$ (for a positive `eddy_diffusivity_thermal`), and for $D > 0$ the drive there uses at least the gradient $D$. The `kappah_floor` acts up to $\partial S/\partial r = D$ (`energy.convective_threshold`, default 0), so with $D > 0$ near-adiabatic liquid nodes keep a floor diffusivity (see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)).
 
-The eddy diffusivity $\kappa_h$ is computed from a mixing length $l(r)$ and a regime-dependent velocity scale. The viscous and inviscid limits of Abe (1993)[^cite-abe1993] are blended via a $\tanh$ on the cell Reynolds number around $Re_\mathrm{crit} = 9/8$, the critical value Aragog inherits via Abe (1995)[^cite-abe1995] and documented in Bower et al. (2018)[^cite-bower2018] §2.1:
+The eddy diffusivity $\kappa_h$ is computed from a mixing length $l(r)$ and a regime-dependent velocity scale. The viscous and inviscid limits of Abe (1993)[^cite-abe1993] are blended via a $\tanh$ on the cell Reynolds number around $Re_\mathrm{crit} = 9/8$, the critical value of Abe (1993), Eq. 15, documented in Bower et al. (2018)[^cite-bower2018] §2.1:
 
 $$
 \kappa_h = l\,\Big[(1-w_\mathrm{Re})\,v_\mathrm{visc} + w_\mathrm{Re}\,v_\mathrm{inv}\Big],\qquad
@@ -102,10 +102,10 @@ In the partially molten regime, melt and solid separate vertically by gravity. T
 
 $$
 j_\mathrm{grav} = \rho\,\phi(1-\phi)\,v_\mathrm{rel}\,\mathrm{smth}(\phi),\qquad
-v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\phi)}{\eta_\mathrm{drag}},
+v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\zeta)}{\eta_\mathrm{drag}},
 $$
 
-with $g > 0$, so a denser melt sinks. $\eta_\mathrm{drag}$ is the viscosity that `separation_viscosity` selects (Pa s): that of the melt, $\eta_m$, for `"melt"`, or that of the mixture, $\eta$, for `"mixture"`. $F(\phi)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,\phi^2(1-\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
+with $g > 0$. A melt denser than the solid does not drain, because the porosity $\zeta$ is then about 0 ([Two-phase flow](two_phase_flow.md)). $\eta_\mathrm{drag}$ is the viscosity that `separation_viscosity` selects (Pa s): that of the melt, $\eta_m$, for `"melt"`, or that of the mixture, $\eta$, for `"mixture"`. $F(\zeta)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,\phi^2(1-\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
 
 $$
 F_\mathrm{grav} = j_\mathrm{grav}\,L(P),
@@ -132,10 +132,12 @@ H = H_\mathrm{radio} + H_\mathrm{tidal}.
 $$
 
 - **Radiogenic heating.** A sum over user-configured isotopes,
-  $$
-  H_\mathrm{radio} = \sum_i \chi_i\,\varphi_i\,\exp\!\left(-\ln 2\,\frac{t-t_0}{\tau_{1/2,i}}\right),
-  $$
-  with mass fraction $\chi_i$, specific power $\varphi_i$, and half-life $\tau_{1/2,i}$.
+
+    $$
+    H_\mathrm{radio} = \sum_i \chi_i\,\varphi_i\,\exp\!\left(-\ln 2\,\frac{t-t_0}{\tau_{1/2,i}}\right),
+    $$
+
+    with mass fraction $\chi_i$, specific power $\varphi_i$, and half-life $\tau_{1/2,i}$.
 
 - **Tidal heating.** A user-supplied scalar or per-node array passed through the `tidal_array` configuration key.
 
@@ -175,7 +177,7 @@ The `core_bc` selector chooses how the core energy balance is closed when `inner
 
 Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 
-- **Adams-Williamson (`eos_method = 1`).** A pseudo-density $\rho^*(P) = \rho^*_\mathrm{top}\exp(P/K_S)$ closed against $dP/dr = -\rho^*g$ yields a closed-form $P(r)$. The bulk modulus $K_S$ and surface density are configurable.
+- **Adams-Williamson (`eos_method = 1`).** A pseudo-density $\rho^*(r) = \rho^*_\mathrm{top}\exp(\beta(r_\mathrm{s}-r))$, which is $\rho^* = \rho^*_\mathrm{top} + \beta (P - P_\mathrm{surf})/g$ with $P_\mathrm{surf}$ the surface pressure, closed against $dP/dr = -\rho^*g$ yields a closed-form $P(r)$. $\beta$ is `adams_williamson_beta` or, without it, $\rho^*_\mathrm{top}\,g/K_S$. The bulk modulus $K_S$ and surface density are configurable.
 - **External mesh file (`eos_method = 2`).** A file with the columns radius $r$, pressure $P$, density $\rho$ and gravity $g$, and optionally the silicate mass fraction ([columns](pressure_eos.md#standalone-use)), is loaded at construction time and interpolated onto the basic and staggered nodes. This is the path used by PROTEUS for Zalmoxis-derived structure: the per-node gravity profile from the file replaces the scalar `gravitational_acceleration`, and the MLT buoyancy cascade picks up the radial dependence of $g$ automatically.
 
 ## Numerical methods
@@ -183,7 +185,7 @@ Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 ### Spatial discretisation
 
 - Staggered finite-volume mesh on $N+1$ basic nodes and $N$ staggered nodes.
-- The entropy gradient at basic nodes is the SPIDER-parity centred difference of staggered $S$ in uniform $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the state-vector entry.
+- The entropy gradient at basic nodes is the SPIDER-parity centred difference of staggered $S$ in $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the state-vector entry.
 - The gravitational-separation flux at a face is the smallest or the largest value of its law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)). The law is 0 in solid rock and in clear melt, and a configurable smoothing function weakens it next to these 2 ends. The default is `phase_smoothing = "tanh"` (SPIDER-parity, two-branch tanh of width `matprop_smooth_width`); `phase_smoothing = "cubic_hermite"` is available as an alternative.
 
 ### Time integration
@@ -194,17 +196,24 @@ If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a
 
 The state and time are nondimensionalised internally before being passed to the integrator (entropy reference $S_\mathrm{ref}$ and time reference $t_\mathrm{ref}$) to avoid precision loss in the BDF tolerance control. Physical units are restored on output.
 
-A phase-aware step-size policy adjusts `max_step` whenever any cell is within `phase_boundary_entropy_margin` (default $200~\mathrm{J\,kg^{-1}\,K^{-1}}$) of a phase boundary or sits inside the mushy band. Under `phase_boundary_cap = "fixed"`, `max_step` is tightened to one year. Under `phase_boundary_cap = "rate"`, the default, the integration runs in event-driven segments with `max_step` scaled by the time cells require to approach phase boundaries, clipped to $[1, 100]~\mathrm{yr}$; in a CVODE call whose first limit is below 90 yr, the limit [follows the state inside a segment](phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment); with CVODE these segments also start when a cell is within the stiff-zone half-width of a boundary and that half-width exceeds the margin. Once the mantle is fully solid (mean $\phi < 0.01$), the absolute tolerance is relaxed by a factor of ten to avoid integrator stalling.
+A phase-aware step-size policy adjusts `max_step` whenever any cell is within `phase_boundary_entropy_margin` (default $200~\mathrm{J\,kg^{-1}\,K^{-1}}$) of a phase boundary or sits inside the mushy band. Under `phase_boundary_cap = "fixed"`, `max_step` is tightened to one year. Under `phase_boundary_cap = "rate"`, the default, a CVODE run (the `gradient` core and the SciPy integrators use one year) goes in event-driven segments with `max_step` scaled by the time cells require to approach phase boundaries, clipped to $[1, 100]~\mathrm{yr}$ (without the upper limit when every cell is at or below its solidus); in a CVODE call whose first limit is below 90 yr, the limit [follows the state inside a segment](phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment); with CVODE these segments also start when a cell is within the stiff-zone half-width of a boundary and that half-width exceeds the margin. In a call that starts with a mean $\phi$ of 0.01 or less, the absolute tolerance is 10 times larger to avoid integrator stalling, except in the segments of `"rate"` at or below the solidus, which use [tighter tolerances](phi_step_cap_rationale.md#how-phase_boundary_cap-rate-segments-steps-through-the-solidus).
 
 ### Initial condition
 
-Three modes are provided via `initial_condition`:
+`aragog run` starts from one uniform entropy, that is from an adiabat. The value comes from `--initial-entropy`. Without this option it is the entropy at which the EOS gives `surface_temperature` at the surface pressure (`initial_condition` 1 or 3).
 
-1. Linear $T(r)$ between `surface_temperature` and `basal_temperature`, mapped to $S(r)$ via the EOS at the staggered pressures.
-2. User-supplied $T(r)$ or $S(r)$ from a two-column file (`init_file`).
-3. Adiabatic profile, integrated upward from the bottom temperature using $\partial T/\partial r |_S = -g\alpha T/c_p$.
+A Python script can start from any profile $S(r)$: pass it to `EntropySolver.set_initial_entropy()`.
 
-In coupled PROTEUS runs the wrapper bypasses the file-based path and calls `EntropySolver.set_initial_entropy()` directly with the entropy profile inverted from a Zalmoxis $T(r)$ via the EOS.
+In coupled PROTEUS runs the wrapper calls the same method with one entropy, and `planet.temperature_mode` sets where it comes from:
+
+| `planet.temperature_mode` | Initial entropy |
+|---|---|
+| `"liquidus_super"` (default) | the coolest adiabat that lies at least `planet.delta_T_super` above the liquidus at every depth |
+| `"isentropic"` | `planet.ini_entropy` |
+| `"adiabatic_from_cmb"` | the entropy at the CMB pressure and `planet.tcmb_init` |
+| other modes | the entropy at 1 bar and the start temperature of the surface |
+
+`planet.ini_dsdr` adds a small slope in radius.
 
 ## Assumptions
 
@@ -244,7 +253,7 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 | $l$ | m | Mixing length |
 | $\eta$, $\eta_m$ | Pa·s | Dynamic viscosity (mixture, melt) |
 | $j_\mathrm{grav}$ | kg/m²/s | Gravitational-separation mass flux |
-| $F(\phi)$ | m² | Melt-solid mobility (permeability over porosity) |
+| $F(\zeta)$ | m² | Melt-solid mobility (permeability over porosity) at the porosity $\zeta$ |
 | $K_S$ | Pa | Adiabatic bulk modulus (Adams-Williamson) |
 | $\varepsilon$ | -- | Surface emissivity |
 | $\sigma$ | W/m²/K⁴ | Stefan-Boltzmann constant |
@@ -268,5 +277,4 @@ The formulation maps to the following source modules:
 For the package layout in detail, see [Code architecture](code_architecture.md). For the public API, see the [API reference](../Reference/api/index.md).
 
 [^cite-abe1993]: Yutaka Abe, *[Thermal evolution and chemical differentiation of the terrestrial magma ocean](https://doi.org/10.1029/GM074p0041)*, Geophysical Monograph 74, AGU, 41–54, 1993. [SciX](https://scixplorer.org/abs/1993GMS....74...41A/abstract).
-[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

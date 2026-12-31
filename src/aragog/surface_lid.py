@@ -13,7 +13,8 @@ problem (Neumann solution),
 with the shape parameter ``s`` and the surface temperature ``T_s`` fixed by the lid energy,
 ``E_lid = delta int_0^1 H(T(x)) dx`` with ``H`` the heat content per volume of the lid material
 (:class:`LidEnthalpy`), and by the grey-body balance at the surface. The family holds the
-Neumann growth exactly (``s = lambda^2``) and reduces to the linear profile in steady state.
+Neumann growth exactly (``s = lambda^2``) and reduces to the linear profile in a steady state
+without internal heating at full lid weight (``w = 1``) with ``T_b > T_s``.
 Material joins the lid at its base by the Stefan condition ``(W(S_f) - W(S_b)) d(delta)/dt =
 q_b - F_b``, where ``q_b`` is the conduction into the lid at its base, ``F_b`` the flux the
 fluid below delivers and ``W(S) = int rho T dS`` the heat content per volume at the top-cell
@@ -82,7 +83,8 @@ def shape(s: float) -> tuple[float, float, float]:
     Parameters
     ----------
     s : float
-        Shape parameter [-]; ``s > 0`` for a growing lid, ``s < 0`` for a thinning lid.
+        Shape parameter [-], zero for the linear profile. When ``T_b > T_s``, positive
+        values give ``F_s > q_b`` and negative values give ``F_s < q_b``.
 
     Returns
     -------
@@ -469,7 +471,7 @@ def fixed_surface_state(
 def linear_lid_surface(
     delta: float, T_b: float, k: float, emissivity: float, T_eq: float
 ) -> float:
-    """Surface temperature [K] of a steady lid: ``grey(T_s) = k (T_b - T_s) / delta``."""
+    """Surface temperature [K] of a steady lid without heating: ``grey(T_s) = k (T_b - T_s) / delta``."""
     if T_b <= T_eq:
         return T_b
     return brentq(
@@ -618,9 +620,9 @@ def existence_weight(
 ) -> float:
     """Weight [0, 1] of the lid from the quasi-steady crust thickness.
 
-    A crust in steady state carries ``F_b`` by conduction, ``delta_eq = k (T_b - T_s) / F_b``,
-    with ``grey(T_s) = F_b``, or ``T_s = T_surf`` [K] at a fixed surface temperature. The lid
-    acts where ``delta_eq`` exceeds ``delta_on``:
+    Without internal heating, a crust in steady state carries ``F_b`` by conduction,
+    ``delta_eq = k (T_b - T_s) / F_b``, with ``grey(T_s) = F_b``, or ``T_s = T_surf`` [K] at
+    a fixed surface temperature. The lid acts where ``delta_eq`` exceeds ``delta_on``:
     ``w = (1 + tanh(log10(delta_eq / delta_on) / LID_EXIST_WIDTH)) / 2``, set to 0 below
     ``LID_WEIGHT_FLOOR``. A fluid that delivers over the grey flux at ``T_b``, or a base not
     hotter than ``T_surf``, carries no lid.

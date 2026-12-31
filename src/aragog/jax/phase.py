@@ -58,7 +58,7 @@ from aragog.utilities import (
 # Enable float64
 jax.config.update('jax_enable_x64', True)
 
-# Critical Reynolds number, Abe (1995) via Bower et al. (2018) section 2.1
+# Critical Reynolds number, Abe (1993) eq. 15; Bower et al. (2018) section 2.1
 RE_CRIT = 9.0 / 8.0
 
 

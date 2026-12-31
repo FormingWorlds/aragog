@@ -44,7 +44,7 @@ $$
 
 $T\,\Delta S$ is the latent heat (J kg$^{-1}$; in Aragog it contains some sensible heat too, see [Limits](#limits)). It is in the flux once. $\phi'_\mathrm{is}$ is the gradient of the melt fraction along an isentrope, a profile with 1 entropy.
 
-So a gradient of the melt fraction alone moves no heat. Where $A < 0$, the melt fraction rises upward along an isentrope, because the pressure falls. A parcel that rises there melts by just that amount, and arrives with the melt fraction of its surroundings.
+So the part $\phi'_\mathrm{is}$ of the gradient, which belongs to the isentrope, moves no heat. The rest, $\phi' - \phi'_\mathrm{is}$, carries the whole flux. Where $A = 0$, $\phi'_\mathrm{is}$ is 0 and the rest is the whole gradient. Where $A < 0$, the melt fraction rises upward along an isentrope, because the pressure falls. A parcel that rises there melts by just that amount, and arrives with the melt fraction of its surroundings.
 
 **Example.** Take the column of the [Validation page](../Validation/mush_heat_flux.md), with an entropy of 3500 J kg$^{-1}$ K$^{-1}$ at all depths. At 51 GPa it has $\phi = 0.24$, $T = 3900$ K, $\rho = 4320$ kg m$^{-3}$, $\Delta S = 1560$ J kg$^{-1}$ K$^{-1}$ and $A = -1.07 \times 10^{-4}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. The melt fraction there rises upward, with a local gradient of 0.07 per 1000 km, and the heat flux is 0. For a flux of $10^6$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$, a gradient of $S' = -5.9 \times 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ is enough.
 
@@ -79,22 +79,22 @@ Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts:
 - **Sensible heat.** This part has the heat capacity $C_p$ (J kg$^{-1}$ K$^{-1}$) of the phases, without melting, times the difference between the temperature gradient and the adiabat (Eq. 47).
 - **Latent heat.** This part is the melt that the eddies move, times the enthalpy difference of melt and solid (Eq. 56 to 58). For melt and solid of 1 composition and 1 temperature in equilibrium, this difference is $T\,\Delta S$, and the part is $F_\mathrm{mix}$ above.
 
-The adiabat of the first part decides whether the 2 parts add up. The entropy of a mush changes as
+The adiabat of the first part decides whether the 2 parts add up. Where the phases melt at 1 temperature at each pressure, the entropy of a mush changes as
 
 $$
 T\,\mathrm{d}S = C_p\,\mathrm{d}T - \frac{\alpha\,T}{\rho}\,\mathrm{d}P + T\,\Delta S\,\mathrm{d}\phi,
 $$
 
-with the thermal expansivity $\alpha$ (K$^{-1}$) and the pressure $P$ (Pa). The first 2 terms on the right are the sensible heat. There are 2 choices for the adiabat:
+with the thermal expansivity $\alpha$ (K$^{-1}$) and the pressure $P$ (Pa). The first 2 terms on the right are the sensible heat. With a melting interval, as in Aragog, the split into these 3 terms does not hold. $\Delta S$ is then the entropy difference between melt at the liquidus and solid at the solidus, which have different temperatures. This $\Delta S$ already contains the heating from the solidus to the liquidus, which $C_p\,\mathrm{d}T$ would count again. For 1 melting temperature, there are 2 choices for the adiabat:
 
 - **Without melting** (Eq. 49). The 2 parts add up to $-\rho\,T\,\kappa\,S'$, the flux of this page.
-- **With melting** (Eq. 53 and 54). Abe uses it for a mush. The sensible part is then 0 on an isentrope, so the latent part must be 0 there too. For this it needs $\phi' - \phi'_\mathrm{is}$ in place of $\phi'$. With $\phi'$ alone, a latent flux stays on an isentrope as long as $\kappa > 0$. The $\kappa$ of Abe (Eq. 59) is 0 there.
+- **With melting** (Eq. 53 and 54). Abe uses it for a mush. The sensible part is then 0 on an isentrope, so the latent part must be 0 there too. For this it needs $\phi' - \phi'_\mathrm{is}$ in place of $\phi'$. With $\phi'$ alone, a latent flux stays on an isentrope where $\kappa > 0$ and $A \neq 0$. The $\kappa$ of Abe (Eq. 59) is 0 there.
 
 ### The entropy gradient in the heat flux
 
 Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase, $-\rho\,T\,\kappa\,S'$ is the sensible part. In a mush it is not: $S$ contains the latent heat, and the sensible heat does not. So the sum has the latent heat 2 times.
 
-The [derivation notes of SPIDER](https://github.com/djbower/spider/tree/7324dc2e700f02aa7508a119bf41fdb84eacf29a/notes) show the same step in detail. They call $J_q$ the sensible heat flux and write it with the heat capacity $c_p$ and the adiabat of the mush. In their mush, $c_p = T_\mathrm{fus}\,\Delta S/(T_\mathrm{liq} - T_\mathrm{sol})$, the latent heat divided by the melting interval, with $T_\mathrm{fus}$ the temperature halfway between solidus and liquidus. Their adiabat contains the heat of fusion too. With $T$ in place of $T_\mathrm{fus}$ these definitions give $J_q = -\rho\,\kappa\,T\,\Delta S\,[\phi' - \phi'_\mathrm{is}]$: in the mush, all of $J_q$ is latent heat. The sensible flux that belongs to the mixing flux is $-\rho\,\kappa\,T\,A$.
+The [derivation notes of SPIDER](https://github.com/djbower/spider/tree/7324dc2e700f02aa7508a119bf41fdb84eacf29a/notes) show the same step in detail. They call $J_q$ the sensible heat flux and write it with the heat capacity $c_p$ and the adiabat of the mush. In their mush, $c_p = T_\mathrm{fus}\,\Delta S/(T_\mathrm{liq} - T_\mathrm{sol})$, the latent heat divided by the melting interval, with $T_\mathrm{fus}$ the temperature halfway between solidus and liquidus. Their adiabat contains the heat of fusion too. Take $T$ in place of $T_\mathrm{fus}$ and the exact isentrope of the mush. The eddy part of $J_q$, without conduction, is then $-\rho\,\kappa\,T\,\Delta S\,[\phi' - \phi'_\mathrm{is}]$, so it carries the latent heat and the sensible heat together. The notes compute the adiabat from the temperature and the entropy halfway between solidus and liquidus. This gives the same flux at $\phi = 1/2$, or where $(T_\mathrm{liq} - T_\mathrm{sol})/\Delta S$ does not change with pressure. Added to the mixing flux, $-\rho\,\kappa\,T\,A$ gives this eddy part.
 
 Zhang & Rogers (2022)[^cite-zhangrogers2022] derive the heat flux from the melt fraction of a parcel against that of its surroundings (Eq. B19 and B27 of [their preprint](https://arxiv.org/abs/2208.06523)). They find $-\rho\,T\,\kappa\,S'$, and they add no second flux.
 
@@ -112,7 +112,7 @@ The heat of melt that rises through the crystals, and of crystals that sink, is 
 - **1 eddy diffusivity.** Melt, crystals and heat move with the same eddies.
 - **Equilibrium.** In the mean state, melt and crystals are in equilibrium at each depth.
 - **1 bulk composition.** A gradient of the bulk composition would add a flux of its own. It is not Eq. 9.
-- **Unequal temperatures.** The melt has the liquidus temperature and the crystals the solidus temperature. So $T\,\Delta S$ contains the latent heat and some sensible heat. The flux carries both 1 time.
+- **Melting interval.** Aragog interpolates between solid at the solidus and melt at the liquidus, 2 states with different temperatures. So $T\,\Delta S$ contains the latent heat and some sensible heat. The flux carries both 1 time.
 - **Stable layers.** Where $S' > 0$, eddies need power from outside. The mixing-length $\kappa$ is 0 there ([No eddy flux on a stable face](mixing_length.md#no-eddy-flux-on-a-stable-face)). A fixed $\kappa$ (a negative `eddy_diffusivity_thermal`) still mixes such a layer.
 
 **Where this is checked.** [Heat flux of a mush](../Validation/mush_heat_flux.md) checks the law and shows how the sum of both fluxes fails. The [tutorial](../Tutorials/mush_heat_flux.md) runs a heated column with each setting.

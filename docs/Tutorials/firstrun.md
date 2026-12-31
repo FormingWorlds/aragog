@@ -48,13 +48,13 @@ The fastest path is the `aragog new` scaffold:
 aragog new first --from abe_solid
 ```
 
-This copies the bundled `abe_solid` template to `first.toml` in the cwd. Open the file and edit the file paths in `[phase_solid]`, `[phase_liquid]`, and `[phase_mixed]` so that they point at your local data; nothing else needs to change for a smoke run. A configuration that carries a `[scalings]` section is rejected at load time; if you copied a legacy config, remove that block.
+This copies the bundled `abe_solid` template to `first.toml` in the cwd. Open the file to read the settings. A smoke run needs no edit: the tables come from the EOS folder that you give to `aragog run`. A configuration that carries a `[scalings]` section is rejected at load time; if you copied a legacy config, remove that block.
 
 Confirm the parsed schema is what you expect before solving:
 
 ```bash
 aragog validate first.toml
-# OK first.toml: core_bc=energy_balance, IBC=2, OBC=1, eos_method=1, IC_method=1, radionuclides=4
+# OK first.toml: core_bc=energy_balance, IBC=3, OBC=1, eos_method=1, IC_method=1, radionuclides=6
 ```
 
 ## 3. Solve from the CLI
@@ -71,7 +71,7 @@ aragog run first.toml \
 
 The run starts from the same entropy as the Python run below and ends after 10 kyr with status 0. Over the full 1 Gyr span of `abe_solid`, the mantle with the CI test tables reaches the entropy floor of the EOS tables near 2.7 Myr, and the run stops with status -1.
 
-`aragog run` mirrors the recipe at the bottom of this page (`EntropySolver.from_file → initialize → set_initial_dSdr_cmb → set_initial_entropy → solve → to_netcdf`); see [Reference: CLI](../Reference/cli.md) for the full option list. A successful run leaves `aragog.log` plus `first.nc` in the working directory.
+`aragog run` does the steps `EntropySolver.from_file → initialize → set_initial_dSdr_cmb → set_initial_entropy → solve → get_state().to_netcdf`; see [Reference: CLI](../Reference/cli.md) for the full option list. A successful run leaves `aragog.log` plus `first.nc` in the working directory.
 
 The CLI derives the initial entropy $S_0$ from `[initial_condition].surface_temperature` in the scaffolded config (`abe_solid` sets it to 3600 K); pass `--initial-entropy <S0>` to use an explicit value instead, as the run above does.
 
@@ -168,8 +168,8 @@ For a coupled walkthrough (atmosphere + interior + outgassing), see the PROTEUS 
 
 ## 7. Troubleshooting
 
-**`status = -1` from `solve()`.** The solver hit an integration failure: typically the integrator collapsed its step size at a phase boundary or the EOS table was queried outside its $(P, S)$ domain. PROTEUS handles these via a retry ladder that calls `set_initial_dSdr_cmb` and a tolerance-relaxation setting. In standalone use, inspect `aragog.log` for the warning trail and consider enabling the SUNDIALS CVODE path with `solver_method = "cvode"` if `aragog --versions` reports `CVODE usable: yes`. `aragog run` writes the snapshot and exits 1 on this status; the Python API only sets it, and `SolverOutput.failed` is true.
+**`status = -1` from `solve()`.** The solver hit an integration failure: typically the integrator collapsed its step size at a phase boundary or the EOS table was queried outside its $(P, S)$ domain. PROTEUS handles these via a retry ladder that calls `set_initial_dSdr_cmb` and a tolerance-relaxation setting. In standalone use, inspect `aragog.log` for the warnings, and check that `aragog --versions` reports `CVODE usable: yes`; without CVODE, this case falls back to Radau with a warning. `aragog run` writes the snapshot and exits 1 on this status; the Python API only sets it, and `SolverOutput.failed` is true.
 
-**Slow integration.** Reduce `number_of_nodes` to 40-80 for first runs, or shorten the time window. Loosening `rtol` above `1e-8` makes Aragog log one warning that a loose `rtol` can lock CVODE at the convective switch (the convective mask and the $\kappa_h$ floor). The counts behind this warning were measured with the hard switch (`mlt_switch_width = 0`) on a 24-node standalone case; they are in [Lock measurements](../How-to/solver-method-tuning.md#lock-measurements). Those runs did not cover a positive `convective_threshold` $D$, where CVODE also stalled at `1e-8` ([Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold)). Above `1e-7` the rate phase-boundary cap also logs a warning, because its accuracy is measured at `1e-8`. The phase-aware `max_step` cap activates automatically near solidus and liquidus crossings.
+**Slow integration.** Reduce `number_of_nodes` to 40-80 for first runs, or shorten the time window. With CVODE, an `rtol` above `1e-8` makes Aragog log one warning. At any `mlt_switch_width` above 0, also the default, it says that no lock rate is measured there; with the hard switch (`mlt_switch_width = 0`) it says that CVODE can lock at the convective switch (the convective mask and the $\kappa_h$ floor). The measurements are in [Lock measurements](../How-to/solver-method-tuning.md#lock-measurements). Above `1e-7` the rate phase-boundary cap also logs a warning, because its accuracy is measured at `1e-8`. The phase-aware `max_step` cap activates automatically near solidus and liquidus crossings.
 
 **Entropy out of table range.** Check that the EOS table covers the expected $(P, S)$ envelope. For PALEOS tables sampled at 150 points per decade, the entropy axis typically spans roughly `[-100, 5500]` J/kg/K for MgSiO₃; values outside that range usually indicate an incorrect initial entropy or an oversharp boundary flux.

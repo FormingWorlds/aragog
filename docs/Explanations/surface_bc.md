@@ -14,7 +14,7 @@ The setting `outer_boundary_condition` in `[boundary_conditions]` picks the mode
 | 4 | The surface flux itself | flux \[W/m²\] | PROTEUS coupling: the atmosphere module gives the flux |
 | 5 | The surface temperature | temperature \[K\] | benchmarks with a fixed surface temperature, such as stagnant-lid scaling cases |
 
-Here $\varepsilon$ is the emissivity, $\sigma$ the Stefan-Boltzmann constant, $T_\mathrm{top}$ the temperature of the surface node and $T_\mathrm{eq}$ the equilibrium temperature. With `subgrid_lid = true` (mode 1 only), a crust thinner than the top cell sits on the surface and the grey body radiates from the crust surface; see [Surface lid](surface_lid.md). The [UTBL parameterisation](../How-to/utbl-parameterisation.md) only acts in mode 1, and the lid refuses it. PROTEUS uses mode 4 (or mode 1); it does not use mode 5.
+Here $\varepsilon$ is the emissivity, $\sigma$ the Stefan-Boltzmann constant, $T_\mathrm{top}$ the temperature of the surface node and $T_\mathrm{eq}$ the equilibrium temperature. With `subgrid_lid = true` (modes 1 and 5, and mode 4 with `lid_mush_base = true`), a crust thinner than the top cell sits on the surface; see [Surface lid](surface_lid.md). In mode 1 the grey body then radiates from the crust surface, in mode 5 the crust surface has the set temperature, and in mode 4 the flux or the atmosphere acts on it. The [UTBL parameterisation](../How-to/utbl-parameterisation.md) only acts in mode 1, and the lid refuses it. PROTEUS uses mode 4 (or mode 1); it does not use mode 5.
 
 ## The surface node in modes 1 and 4
 
@@ -36,7 +36,9 @@ With `top_node = "limited"` a falling line is shortened near the lower edge of t
 
 The entropy rises towards the surface when a stable layer lies below the top cell. When the cells below cool, the line gets steeper, and it would warm the surface by $D\,T / c_p$ although no cell warms ($T$ \[K\] the temperature, $c_p$ \[J/kg/K\] the heat capacity). But a top cell that loses its heat at the surface mixes, so its surface cannot have a higher entropy than the cell. The rule does not read the sign of the surface flux.
 
-In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 the surface node sets `T_magma` and also the grey-body flux. A live [surface lid](surface_lid.md) changes both the temperature and the flux: on a mush base `T_magma` is a blend with the temperature of the lid base, and under a held surface temperature the lid computes its own heat loss. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the same temperature.
+Without a lid, the surface node sets `T_magma` in modes 1 and 4. In mode 1 it also sets the grey-body flux. In mode 4 PROTEUS passes `T_magma` to the atmosphere and the flux stays at the prescribed value.
+
+With a [surface lid](surface_lid.md) in mode 1, the grey-body flux combines radiation from the crust surface (weight $w$) and the surface node (weight $1-w$). In mode 4 the crust carries the prescribed flux unless the caller holds the surface temperature or the surface reaches a [temperature limit](surface_lid.md#the-lid-under-an-atmosphere). While a lid on a mush base is live, `T_magma` is a blend of the lid base temperature and the surface node, which counts at least as hot as the lid base. The atmosphere module then gets [another mean of these 2 temperatures](surface_lid.md#the-lid-under-an-atmosphere). Under a held surface temperature, the lid computes its own heat loss. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the temperature of the surface node.
 
 ### Known limit
 

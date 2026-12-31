@@ -58,7 +58,7 @@ In the band $0 \le \partial S/\partial r < D$ the flux is $-\rho T \kappa_h^\mat
 
 ### Eddy diffusivity
 
-$\kappa_h$ is the product of a mixing length $l(r)$ and a regime-dependent velocity scale. Following Abe (1993)[^cite-abe1993], Aragog blends the viscous and inviscid limits via a $\tanh$ on the cell Reynolds number:
+$\kappa_h$ is the product of a mixing length $l(r)$ and a regime-dependent velocity scale. Aragog takes the viscous and inviscid limits from Abe (1993)[^cite-abe1993], Eq. 15b and 15c, and blends them with a $\tanh$ on the cell Reynolds number:
 
 $$
 v_\mathrm{visc} = \frac{\alpha\,g\,T\,(-\partial S/\partial r)\,l^3}{18\,\nu\,c_p},\qquad
@@ -70,7 +70,7 @@ $$
 w_\mathrm{Re} = \tfrac{1}{2}\Big[1 + \tanh\!\big((\mathrm{Re} - Re_\mathrm{crit})/\Delta\big)\Big],
 $$
 
-with $\mathrm{Re} = v_\mathrm{visc}\,l / \nu$ and a narrow blend width $\Delta = 0.01\,Re_\mathrm{crit}$. The critical Reynolds number $Re_\mathrm{crit} = 9/8$ that Aragog inherits comes via Abe (1995)[^cite-abe1995] and is documented in Bower et al. (2018)[^cite-bower2018] §2.1. The narrow blend keeps inviscid mixing confined to the convecting regime; widening it leaks inviscid $\kappa_h$ into the solid phase and induces $T_\mathrm{core}$ bistability.
+with $\mathrm{Re} = v_\mathrm{visc}\,l / \nu$ and a narrow blend width $\Delta = 0.01\,Re_\mathrm{crit}$. The critical Reynolds number $Re_\mathrm{crit} = 9/8$ is the switch between Eq. 15b and 15c of Abe (1993), where both limits give the same $\kappa_h$; Bower et al. (2018)[^cite-bower2018] §2.1 documents it too. With the [solid rheology](solid_state_convection.md) on, the viscous limit uses its own mixing length $l_v$ in both $v_\mathrm{visc}$ and $\mathrm{Re} = v_\mathrm{visc} l_v / \nu$. The switch stays at $9/8$, and the 2 limits can then differ there. The narrow blend keeps inviscid mixing confined to the convecting regime; widening it leaks inviscid $\kappa_h$ into the solid phase and induces $T_\mathrm{core}$ bistability.
 
 ### Mixing length profile
 
@@ -129,10 +129,10 @@ In the partially molten regime, melt and solid separate vertically by gravity. T
 
 $$
 j_\mathrm{grav} = \rho\,\phi(1-\phi)\,v_\mathrm{rel}\,\mathrm{smth}(\phi),\qquad
-v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\phi)}{\eta_\mathrm{mix}},
+v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\zeta)}{\eta_\mathrm{drag}},
 $$
 
-with $g > 0$ the gravity magnitude (a melt denser than the solid does not drain: a mush density between $\rho_s$ and $\rho_l$ is then at or above $\rho_s$, so the porosity is floored and $v_\mathrm{rel}$ is about 0, see [Two-phase flow](two_phase_flow.md)), $F(\phi)$ the melt-solid mobility (the permeability over porosity, detailed below; `separation_buoyancy` sets its form, see [Two-phase flow](two_phase_flow.md)) and $\eta_\mathrm{mix}$ the drag viscosity selected by `separation_viscosity`.
+with $g > 0$ the gravity magnitude (a melt denser than the solid does not drain: a mush density between $\rho_s$ and $\rho_l$ is then at or above $\rho_s$, so the porosity is floored and $v_\mathrm{rel}$ is about 0, see [Two-phase flow](two_phase_flow.md)), $F(\zeta)$ the melt-solid mobility at the porosity $\zeta$ (the permeability over porosity, detailed below; `separation_buoyancy` sets its form, see [Two-phase flow](two_phase_flow.md)) and $\eta_\mathrm{drag}$ the drag viscosity selected by `separation_viscosity`.
 The default, `"melt"`, is the fixed liquid viscosity, matching SPIDER's `GetGravitationalHeatFlux`.
 The alternative, `"mixture"`, is the rheological-transition-blended mixture viscosity: liquid near and above `phi_rheo`, ramping smoothly to the solid viscosity below it, so settling locks up through the same transition that sets the bulk rheology.
 The corresponding heat flux is
@@ -145,7 +145,7 @@ where $L(P)$ is the EOS-tabulated, pressure-dependent latent heat of fusion.
 
 ### Melt-solid mobility across the three Abe regimes
 
-The factor that sets the relative velocity, $v_\mathrm{rel} = F(\zeta)\,(\rho_s-\rho_m)\,g/\eta_\mathrm{mix}$, is the melt-solid mobility $F(\zeta)$: the permeability $K(\zeta)$ divided by the porosity $\zeta$ (the melt volume fraction, $\zeta \equiv \phi$).
+The factor that sets the relative velocity, $v_\mathrm{rel} = F(\zeta)\,(\rho_s-\rho_m)\,g/\eta_\mathrm{drag}$, is the melt-solid mobility $F(\zeta)$: the permeability $K(\zeta)$ divided by the porosity $\zeta = (\rho_s-\rho)/(\rho_s-\rho_m)$, with $\rho$ the density of the mixture, clipped to $[0, 1]$. The porosity is the volume fraction of melt; the melt fraction $\phi$ is a mass fraction.
 Following Abe (1995)[^cite-abe1995] and Bower et al. (2018)[^cite-bower2018] §2.1, with $a$ the grain size set by `grain_size`, its three regimes are
 
 $$
@@ -217,7 +217,7 @@ The basic-node flux contributions are exposed individually on `SolverOutput`:
 | `heat_flux` | $F_\mathrm{tot}$ |
 | `dSdr_b` | $\partial S/\partial r$ at basic nodes |
 
-Per-staggered-node heating is in `heating` (sum of the two contributions); per-component arrays are exposed via `heating_radio` and `heating_tidal`.
+Per-staggered-node heating is in `heating` (sum of the two contributions); the split is in the totals `Q_radio_total` and `Q_tidal_total` [W]. The arrays `heating_radio` and `heating_tidal` are properties of `EntropyState`.
 
 ### Decomposition on a fully-mushy state
 
