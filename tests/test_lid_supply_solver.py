@@ -68,6 +68,19 @@ def test_default_and_disabled_rates_are_bit_equal():
         assert np.asarray(left).tobytes() == np.asarray(right).tobytes()
 
 
+def test_solver_checks_options_changed_after_parsing():
+    """A value set on the parsed parameters gets the same limits as one in a file."""
+    s = _column()
+    bc = s.parameters.boundary_conditions
+    for name, value in (('lid_crystal_retention', 1.5), ('lid_base_supply', 1)):
+        valid = getattr(bc, name)
+        setattr(bc, name, value)
+        with pytest.raises(ValueError, match=name):
+            s.initialize()
+        setattr(bc, name, valid)
+    s.initialize()
+
+
 @pytest.mark.physics_invariant
 def test_viscous_scale_at_constant_pressure():
     """A central difference includes the melt and temperature parts of viscosity."""
