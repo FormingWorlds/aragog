@@ -135,6 +135,7 @@ def _evaluation(heat, seed, side=0):
         T_b=BASE,
         surf=surf,
         surface=out,
+        law=LAW,
         rates=SimpleNamespace(w=out.w),
     )
 
@@ -344,6 +345,39 @@ def test_a_closing_surface_needs_a_drop_below_50_kelvin(slope):
         profile = HV.profile_heat(surf.s, surf.profile_top, BASE)
         refused = float(heat_fault(profile, heat, surf.clipped, out.w)) > 0.0
         assert refused == bool(clipped)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('slope, limit', [(0.0, '10000'), (2.0, '10100')])
+def test_error_names_the_loss_that_closes_the_surface_too_fast(slope, limit):
+    """A lid at rest whose cover jumps to closed under a loss above 50 K times the skin and the
+    slope: the error gives this loss at the base temperature and the limit. A lid that is too warm
+    under a small loss, and a cold one under a large loss, get no such sentence."""
+    from aragog.lid_balance import LidFluxError, check_heat
+
+    depth, skin, offset = 0.01, 200.0, 30.0
+    rest = HV.profile_heat(0.0, BASE - sl.LID_DT_MIN, BASE)
+
+    def error(drop, heat):
+        """Message for a closed lid with this drop [K] and heat [J/m³]."""
+        # the flux of the law belongs to a reference 30 K colder than the base
+        law = SurfaceLaw(
+            drop * (skin + slope) - slope * offset, slope, skin, offset, 100.0, 0.0, 1.0, 400.0
+        )
+        surf, out = held_surface(law, depth, depth * heat, BASE, K, HV, 1)
+        ev = SimpleNamespace(
+            delta=depth, E=depth * heat, T_b=BASE, surf=surf, surface=out, law=law
+        )
+        with pytest.raises(LidFluxError, match='misses the stored heat') as caught:
+            check_heat(ev, HV)
+        return str(caught.value)
+
+    loss = 60.0 * (skin + slope)
+    text = error(60.0, rest)
+    assert f'would lose {loss:.5g} W/m² at the base temperature' in text
+    assert f'the largest loss is {limit} W/m²' in text
+    assert 'at the base temperature' not in error(40.0, 0.1 * rest)
+    assert 'at the base temperature' not in error(60.0, 200.0 * rest)
 
 
 @pytest.mark.physics_invariant
