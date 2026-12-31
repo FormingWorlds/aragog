@@ -446,7 +446,7 @@ def tables(tmp_path_factory):
 def test_the_solver_grows_the_lid_as_the_count(tables, validation_plot):
     """Over 2 % to 35 % melt of MgSiO3 a lid of 300 m grows in the solver as in the count, within
     1 %, and within 3 % between 4.7 % and 5 % melt, where the limits switch. With the heat of the
-    whole interval the solver misses the count by more than 40 %."""
+    whole interval the solver misses the count by at least 8 % and by up to more than 90 %."""
     marks = np.geomspace(0.02, 0.35, 25)
     x, curves = np.union1d(marks, np.linspace(0.047, 0.050, 121)), {}
     switch = (x >= 0.047) & (x <= 0.050)
@@ -465,7 +465,7 @@ def test_the_solver_grows_the_lid_as_the_count(tables, validation_plot):
         ]
         speeds = [np.array([lid.rates.speed for lid in run]) for run in (lids, others)]
         error, missed = (np.abs(speed / exact - 1.0) for speed in speeds)
-        assert np.max(error[~switch]) < 0.01 and np.max(missed) > 0.4
+        assert np.max(error[~switch]) < 0.01 and np.min(missed) > 0.08 and np.max(missed) > 0.9
         assert np.max(error[switch]) == pytest.approx(at_switch, abs=1.0e-3)
         curves[share] = [1.0e3 * Julian_year * np.asarray(v) for v in (exact, *speeds)]
 

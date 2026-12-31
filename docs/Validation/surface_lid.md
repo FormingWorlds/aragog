@@ -637,7 +637,7 @@ Dashed lines give the solver with `separation_heat = "interval"`, the heat of th
 Below about 4.8% melt too little melt can rise to supply the heat. The cell itself must freeze faster, so the front is fast and slows steeply with more melt. Above it the fraction of crystals that stays sets the speed.
 
 **Known limit.** The count assumes that melt and crystals have the melt fraction and the temperature of the whole top cell. It does not test whether a layer with more melt forms under the lid.
-The count is exact only where the heats of melt and crystals add up to the heat of the cell. For this their heat capacities must differ by half of the entropy between solidus and liquidus. The tables of this case meet it within 0.4%. Zalmoxis writes them for PROTEUS with `melt_heat = "twostate"`.
+The count is exact only where the heats of melt and crystals add up to the heat of the cell. For this their heat capacities must differ by half of the entropy between solidus and liquidus. The tables of this case meet it within 0.4%. Zalmoxis writes them with `melt_heat = "twostate"`.
 
 This misfit counts most where one rule for the speed takes over from the other. There the speed is a small difference of 2 large heats, and it is smaller when fewer crystals stay. In this case the lid grows 0.8% slower than in the count when all crystals stay and 2.8% slower when a quarter stays, in a narrow band around 4.8% melt. A separate test evaluates the formula of the solver for the speed at 40 MPa and 5 W/m². Where the rules switch it is slower than the count by up to
 
@@ -649,12 +649,12 @@ This misfit counts most where one rule for the speed takes over from the other. 
 
 With consistent heat capacities the difference stays below 0.7% from 2% melt on.
 
-**Known limit.** The misfit grows with pressure, so the count is no reference at the base of a thick atmosphere. At 6.6 GPa the heat capacities differ by 23% more than the needed value. A lid that keeps all crystals then grows 2% to 5% slower than in the count over 5% to 20% melt, and 8% to 35% slower where the rules switch. With `melt_heat = "paleos"` the [melt of the PALEOS file](https://proteus-framework.org/Zalmoxis/Explanations/melt_heat.html) has a heat capacity of 2700 J/kg/K, against 1730 J/kg/K here. The difference between melt and crystals is then 3.6 times the needed one. In these cases the solver still conserves the heat of the cell.
+**Known limit.** The misfit grows with pressure, so the count is no reference at the base of a thick atmosphere. At 6.6 GPa the heat capacities differ by 23% more than the needed value. A lid that keeps all crystals then grows 2% to 5% slower than in the count over 5% to 20% melt, and 8% to 35% slower where the rules switch. With `melt_heat = "paleos"` the [melt of the PALEOS file](https://proteus-framework.org/Zalmoxis/Explanations/melt_heat.html) has a heat capacity of 2700 J/kg/K, against 1730 J/kg/K here. The difference between melt and crystals is then 3.7 times the needed one. In these cases the solver still conserves the heat of the cell.
 
 ??? info "Test details"
     - Reference: heat and mass balance of melt and crystals, solved by bisection, with the tables in `tests/validation/data/lid_supply_heat_tables.npz`.
     - Tolerance: 1% in the speed at 25 melt fractions. In the band from 4.7% to 5% melt, with 121 more fractions, the largest difference is 0.8% when all crystals stay and 2.8% when a quarter stays, each to 0.1 percentage points.
-    - Discrimination: the solver with the heat of the whole interval misses the count by more than 40%.
+    - Discrimination: the solver with the heat of the whole interval misses the count by 9% to 98%, and by 40% or more from 4% to 20% melt.
     - Test id: `tests/test_lid_supply_heat.py::test_the_solver_grows_the_lid_as_the_count`
     - Command: `pytest tests/test_lid_supply_heat.py -k grows_the_lid --validation-plots`
     - Related tests in `tests/test_lid_supply_heat.py` (no plot):

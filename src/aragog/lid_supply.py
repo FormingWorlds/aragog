@@ -313,9 +313,10 @@ def check_melt_budget(budget, entropy, *, rho, dh, q_b, F_c, F_base, speed):
 
     The heat ``F_base - F_c`` leaves the rest of the cell with melt that moves against the
     crystals at the rate ``J = (F_base - F_c) / L(x)``. The heat flux may not exceed the largest
-    one of the separation law at a melt fraction up to ``x``, plus what :func:`smoothed_heat_jump` adds
-    close to the solidus. Seen from the front ``a = J + x rho V`` of melt arrives, and
-    ``rho V >= s a`` keeps the share ``s`` of the crystals.
+    one of the separation law at a melt fraction up to ``x``, plus what
+    :func:`smoothed_heat_jump` adds close to the solidus. Seen from the front
+    ``a = J + x rho V`` of melt arrives, and ``rho V >= s a`` keeps the share ``s`` of the
+    crystals.
 
     The heat of the melt comes from ``budget``, so a table or a growth law fails here when it takes
     more heat than :func:`aragog.separation.heat_of_moving_melt` gives, as that of the whole
