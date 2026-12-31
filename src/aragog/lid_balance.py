@@ -436,7 +436,8 @@ def check_heat(ev, hv):
         partial = ev.surf.clipped < 0 and ev.surface.side < 0
         raise (PartialLidError if partial else LidFluxError)(
             f'The lid profile misses the stored heat {ev.E:.9g} J/m² by {fault:.6g} J/m²: '
-            f'thickness {ev.delta:.9g} m, base {ev.T_b:.9g} K, cover {ev.surface.w:.9g}, '
+            f'thickness {ev.delta:.9g} m, base {ev.T_b:.9g} K, '
+            f'lid surface {ev.surf.T_s:.2f} K, cover {ev.surface.w:.9g}, '
             f'shape {ev.surf.s:.9g}{_closing_loss(ev)}'
         )
     return -fault
