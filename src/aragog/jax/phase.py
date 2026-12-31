@@ -1179,7 +1179,8 @@ def with_separation_peak(
     ``MATPROP_SMOOTH_WIDTH_WARN_MAX``). ``EntropySolver`` checks that the law has 1 peak; the JAX
     path does not, so ``params`` and ``eos`` must hold the settings and the tables that the solver
     has accepted. Tables that leave no heat for the phase change raise ``ValueError``
-    (:func:`aragog.separation.check_moving_melt_heat`).
+    (:func:`aragog.separation.check_moving_melt_heat`). This check reads plain values, so call the
+    function outside ``jax.jit``.
     """
 
     def with_values(peak, table):

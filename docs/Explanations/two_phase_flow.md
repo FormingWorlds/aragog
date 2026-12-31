@@ -75,7 +75,7 @@ $\eta_\mathrm{mix}$ is the drag viscosity selected by `separation_viscosity`.
 The default, `"melt"`, is the viscosity of the melt $\eta_\mathrm{liq}$, a constant or a law in temperature and pressure ([The viscosity of the melt](melt_viscosity.md)). With the constant it matches SPIDER's `GetGravitationalHeatFlux`.
 The alternative, `"mixture"`, is the rheological-transition-blended mixture viscosity: it ramps from the liquid value near and above `phi_rheo` to the solid value below it, so settling locks up through the same transition that sets the bulk rheology.
 With "melt" the drag viscosity stays low below `phi_rheo`. With "mixture" it rises with the crystal fraction, so less melt escapes from a layer rich in crystals.
-PROTEUS defaults `separation_viscosity` to `"mixture"` for this reason; Aragog's own default stays `"melt"` for SPIDER parity.
+PROTEUS defaults `separation_viscosity` to `"mixture"`; the [configuration page](../How-to/configuration.md#phase_mixed) gives the reason. Aragog's own default stays `"melt"` for SPIDER parity.
 
 The mobility factor $F(\zeta)$ (the permeability $K(\zeta)$ divided by the porosity $\zeta$, the volume fraction of melt) spans three asymptotic regimes (Bower et al. (2018) §2.1):
 
