@@ -607,36 +607,43 @@ Here $\kappa$ is the thermal diffusivity in m²/s. The root $\lambda$ follows fr
     - Test id: `tests/test_lid_supply.py::test_freezing_without_melt_supply`
     - Command: `pytest tests/test_lid_supply.py::test_freezing_without_melt_supply --validation-plots`
 
-## A count of melt and crystals
+## The heat of the melt that rises to the lid
 
-**Why this check exists.** Melt that rises to the lid is as cold as the cell below it. A law that gives this melt the heat of the liquidus lets the lid grow at about half the right speed.
+**Why this check exists.** Melt that rises to the lid is as cold as the cell below it. A law that gives this melt the heat of the whole melting interval lets the lid grow too slowly: at 4% to 20% melt with about half the right speed.
 
 **What it tests.** The lid takes 5 W/m² more heat from its base than conduction and convection bring. The cell below holds 2% to 98% melt.
 The test asks the growth law for the speed of the front. All crystals stay on the lid, or half of them do.
+The largest mass flux of rising melt comes from the separation law in a column of 1 Earth mass.
 
-**How we know the right answer.** Count the melt and the crystals that cross a plane under the lid.
-Both have the temperature of the cell and leave as rock at the solidus.
+**How we know the right answer.** The right answer follows from the balance of heat and mass.
+Melt and crystals reach the base at the temperature of the cell and end as rock at the solidus. The right speed is the slowest one that
+
+- balances the heat,
+- takes no more melt than can rise,
+- keeps the given fraction of the crystals.
+
 The heat of the melt is counted down from the liquidus with its heat capacity. The heat of the crystals is counted up from the solidus with theirs.
-The slowest growth that balances the heat, takes no more melt than can rise and keeps the given fraction of the crystals is the right one.
-The count uses the values of peridotite at 40 MPa and never uses the [heat of the moving melt](../Explanations/separation_flux.md#the-heat-that-moves-with-the-melt).
+The count takes temperatures, entropies and heat capacities from the tables of MgSiO3 at 40 MPa. It does not take the [heat of the moving melt](../Explanations/separation_flux.md#the-heat-that-moves-with-the-melt), which the law uses.
 
 **Why it matters.** The speed sets the thickness of the first crust, and the crust sets how fast the planet loses heat.
 
 ![Growth of the lid in mm per year against the melt fraction of the top cell, for the law, the count and the heat of the whole interval](../assets/validation/lid_supply_heat.svg#only-light)
 ![Growth of the lid in mm per year against the melt fraction of the top cell, for the law, the count and the heat of the whole interval](../assets/validation/lid_supply_heat_dark.svg#only-dark)
 
-**How to read the plot.** Solid lines give the law, circles the count. The circles must lie on the lines.
-Dashed lines use the heat of the whole melting interval. Below about 7% melt the rising melt limits the growth, and all curves fall steeply. Above it the fraction of crystals that stays sets the speed.
+**How to read the plot.** The axes are the melt fraction of the top cell and the speed of the front in mm/yr, both logarithmic. Solid lines give the law and circles the count, with one colour for each fraction of crystals that stays. The circles must lie on the lines.
+Dashed lines use the heat of the whole melting interval.
+Below about 3.5% melt the rising melt limits the growth, and the curves fall steeply. Above it the fraction of crystals that stays sets the speed.
 
 **Known limit.** The count assumes that melt and crystals have the melt fraction and the temperature of the whole top cell. It does not test whether a layer with more melt forms under the lid.
+The heats of melt and crystals add up to the heat of the cell only where their heat capacities differ by half of the entropy between solidus and liquidus. The tables meet this within 0.2% at 40 MPa. At 6 GPa the heat of the first melt misses it by 5%. There the law keeps the heat of the cell, and the count is no reference.
 
 ??? info "Test details"
-    - Reference: heat and mass balance of melt and crystals, solved by bisection.
-    - Tolerance: 1% in the speed at 21 melt fractions.
+    - Reference: heat and mass balance of melt and crystals, solved by bisection, with the table values in `tests/validation/data/lid_supply_heat_mush.json`.
+    - Tolerance: 1% in the speed at 34 melt fractions.
     - Test id: `tests/test_lid_supply_heat.py::test_growth_against_the_count_from_solidus_to_liquidus`
     - Command: `pytest tests/test_lid_supply_heat.py -k solidus_to_liquidus --validation-plots`
     - Related tests in `tests/test_lid_supply_heat.py` (no plot):
-        - `::test_the_growth_follows_the_count_in_any_mush` repeats the count for random materials, heat fluxes and fractions, to 1%.
+        - `::test_the_growth_follows_the_count_in_any_consistent_mush` repeats the count for random materials, heat fluxes and fractions, to 1%.
         - `::test_a_wrong_heat_fails_the_count` shows that 6 wrong heats miss the count by more than 10%.
         - `::test_the_check_refuses_the_heat_of_the_whole_interval` shows that the check inside the solver stops a lid that uses the heat of the whole interval.
 
@@ -648,7 +655,7 @@ Dashed lines use the heat of the whole melting interval. Below about 7% melt the
 Rising melt transfers heat to colder rock. All crystals stay on the lid.
 From the first state with full cover, the test integrates the front speed with the trapezoidal rule.
 It reads the recorded fluxes and enthalpies, so it checks the growth law alone.
-The column used `separation_heat = "interval"`, and the test uses the same heat.
+The column used `separation_heat = "interval"`, the heat of the whole melting interval, and the test uses the same. [The heat of the melt that rises to the lid](#the-heat-of-the-melt-that-rises-to-the-lid) tests the default `"phase"`.
 
 **How we know the right answer.** The reference comes from a separate integration of the column with a convective flux based on the full temperature drop.
 The [viscous limit](../Explanations/surface_lid.md#heat-and-melt-supplied-to-the-crust) has little effect in this interval.

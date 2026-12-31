@@ -742,7 +742,7 @@ def lid_rates(
     supply : tuple or None
         With the supply law, the tuple of :func:`aragog.lid_supply.base_heat_supply`: the
         available melt flux [W/m²], liquidus heat jump [J/kg], retained fraction [1] and heat
-        moved per kg of melt [J/kg]. Then F_b is the conductive and convective flux.
+        of :func:`aragog.lid_supply.counterflow_heat` [J/kg] or None. Then F_b is the conductive and convective flux.
     dh_melt : float
         Least heat [J/kg] a melting lid base takes from the surplus ``F_b - q_b``. The part that
         the base does not take, ``1 - (H_f - H_b) / (rho dh_melt)``, warms the fluid.
@@ -757,10 +757,20 @@ def lid_rates(
     else:
         from aragog.lid_supply import lid_growth_rate
 
-        melt, heat, *kept = supply
+        melt, heat, retention, counterflow = supply
         _, stop = stefan_rate(surf.q_b, F_b, rho, dh, delta, h_top, delta_lo)
         r, F_base, stop = lid_growth_rate(
-            surf.q_b, F_b, melt, rho, dh, heat, dh_melt, *kept, front=front, stop=stop
+            surf.q_b,
+            F_b,
+            melt,
+            rho,
+            dh,
+            heat,
+            dh_melt,
+            retention,
+            counterflow,
+            front=front,
+            stop=stop,
         )
     E_ph = delta_lo * hv.profile_heat(0.0, surf.profile_top, T_b)
     relax = (1.0 - w) / LID_TAU_HIDDEN

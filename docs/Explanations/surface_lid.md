@@ -112,38 +112,54 @@ The smaller flux applies across the liquidus too.
 
 #### Heat released as the front moves
 
-How much of the melt can freeze onto the crust?
-Take a cell with the melt fraction $x$. The separation law gives the largest mass flux $j$ (kg/m²/s) of melt against crystals from the cell to solid rock.
-Each kilogram of this melt brings [the heat $L_\mathrm{m}(x)$](separation_flux.md#the-heat-that-moves-with-the-melt) (J/kg) of the phase change at the temperature of the cell.
+How fast does the crust grow while melt rises to it?
+The base of the crust is the *front*. Its speed is the larger of 2 values. The melt that can rise sets the first, and the crystals that stay on the crust set the second.
 
-Let $q_b$ be conduction into the crust at its base and $D=q_b-F_c$. Freezing must supply $D$ when it is positive.
-Let $\Delta h$ be the excess enthalpy of the cell above the solidus (J/kg), zero for solid rock.
-The crust grows at speed $V$ (m/s) and takes the mass $\rho V$ of the cell per second and square metre. Melt that moves against the crystals at the rate $J$ adds its heat:
+- $x$: melt fraction of the top cell.
+- $j$ (kg/m²/s): largest mass flux of melt against crystals that the separation law gives from the cell to solid rock.
+- $L_\mathrm{m}(x)$ (J/kg): [heat of the phase change](separation_flux.md#the-heat-that-moves-with-the-melt) that each kilogram of this melt carries, at the temperature of the cell.
+- $q_b$ (W/m²): conduction into the crust at its base.
+- $D=q_b-F_c$ (W/m²): heat that freezing must supply when it is positive.
+- $\Delta h$ (J/kg): excess enthalpy of the cell above the solidus, zero for solid rock.
+- $\rho$ (kg/m³): density of the top cell.
+- $V$ (m/s): speed of the front. The crust takes the mass $\rho V$ of the cell per second and square metre.
+- $J$ (kg/m²/s): mass flux of the melt that moves against the crystals.
+
+The cell material that freezes and the melt that rises together supply $D$:
 
 $$D = \rho V\,\Delta h + J\,L_\mathrm{m}(x).$$
 
-Two limits decide how much heat comes from each term.
+- **Melt supply.** The melt cannot rise faster than the separation law allows: $J \leq j$. This limits the growth over a cell with little melt.
+- **Crystal retention.** A fraction $s$ of the crystals that freeze at the base stays on the crust. The others sink back. For a flux $a$ of arriving melt (kg/m²/s), $\rho V = s\,a$ and $J = (1 - s x)\,a$. This limits the growth over a cell with more melt.
 
-- The melt cannot rise faster than the separation law allows: $J \leq j$. This limits the growth of a crust over a cell with little melt.
-- A fraction $s$ of the crystals that freeze at the base stays on the crust. The others sink back. For $a$ kg of arriving melt the crust then takes $\rho V = s\,a$, and $J = (1 - s x)\,a$. This limits the growth over a cell with more melt.
+Each kilogram of arriving melt then gives the heat $L_\mathrm{a} = s\,\Delta h+(1-s x)\,L_\mathrm{m}(x)$. The speed is
 
-The front moves at the larger of the two speeds:
+$$V=\max\left(\frac{D-j\,L_\mathrm{m}(x)}{\rho\sqrt{\Delta h^2+(0.002 H)^2}},\frac{s\,D}{\rho\,L_\mathrm{a}}\right).$$
 
-$$V=\max\left(\frac{D-j\,L_\mathrm{m}(x)}{\rho\sqrt{\Delta h^2+(0.002 H)^2}},\frac{s\,D}{\rho\,[s\,\Delta h+(1-s x)\,L_\mathrm{m}(x)]}\right).$$
+Here $H$ (J/kg) is the heat from solidus to liquidus. The term $0.002 H$ keeps the speed finite as the last melt freezes. It makes the front 1% slower at 1.5% melt and 20% slower at 0.3% melt.
+Above the melt fraction with the largest heat flux of the separation law, that largest flux replaces $j\,L_\mathrm{m}(x)$.
+At the liquidus with $s=1$, $L_\mathrm{a}$ equals $H$. Above the liquidus the crystals that sink back leave with the temperature of the melt.
+Two more factors slow the front, one for [the last melt](#where-the-lid-stops) and one for the thickness limit. Each acts once on $V$. Over solid rock the front stops.
 
-The small width with $H$, the heat from solidus to liquidus (J/kg), keeps the speed finite as the last melt freezes.
-The bracket is the heat that 1 kg of arriving melt gives. At the liquidus with $s=1$ it equals $H$.
+#### The choice of the melt heat
 
-With `separation_heat = "interval"` the whole heat $H$ replaces $L_\mathrm{m}$, and $\max(H, \Delta h)$ replaces the bracket.
-Then the melt arrives as if it had the liquidus temperature, although the cell is colder, and the crust grows too slowly.
-For peridotite at 40 MPa with 14% melt, $H = 1.21$ MJ/kg is 2.0 times $L_\mathrm{m}$ and 1.8 times the bracket for $s=1$.
+What does the crust gain from melt that is colder than the liquidus?
+With `separation_heat = "interval"` the heat $H$ replaces $L_\mathrm{m}$, and $\max(H, \Delta h)$ replaces $L_\mathrm{a}$.
+The melt then arrives as if it had the liquidus temperature, although the cell is colder. The crust grows too slowly.
+For MgSiO3 at 40 MPa with 14% melt, $H = 1.21$ MJ/kg is 2.0 times $L_\mathrm{m}$ and 1.8 times $L_\mathrm{a}$ for $s=1$.
 
-With the default `separation_heat = "phase"` the solver checks a growing crust: each accepted state on the NumPy path, the last state of each call on the JAX path. It stops with an error if the crust takes more melt than can rise or keeps less than the fraction $s$ of the crystals.
+With the default `separation_heat = "phase"` the solver checks a growing crust: each accepted state on the NumPy path, the last state of each call on the JAX path. It stops with an error in 2 cases:
 
-For $D\leq 0$, $V=D/(\rho\Delta h_m)$.
-The jump $\Delta h_m$ is the larger of $\Delta h$ and the heat from the solidus to 30% melt.
-The front and thickness limits act once on $V$. Over solid rock the front stops.
-For either direction, the cell loses $F_{\rm base}=q_b-\rho V\Delta h$.
+- the crust takes more melt than can rise;
+- the crust keeps less than the fraction $s$ of the crystals.
+
+The check leaves out the states in which the thickness limit or the last 0.5 J/kg/K above the solidus slow the front.
+
+#### A front that retreats
+
+Where does the surplus heat go when the cell brings more than the crust conducts away?
+For $D\leq 0$ the front retreats with $V=D/(\rho\Delta h_m)$. The jump $\Delta h_m$ is the larger of $\Delta h$ and the heat from the solidus to 30% melt.
+For growth and for retreat the cell loses $F_{\rm base}=q_b-\rho V\Delta h$.
 
 For example, take $q_b=4$ and $F_c=7$ W/m², with $\Delta h=100$ and $\Delta h_m=300$ kJ/kg.
 The retreating front returns rock to the cell. The cell loses $4+3(100/300)=5$ W/m².
@@ -153,8 +169,8 @@ At a complete stop it loses 4 W/m².
 
 How much can the mesh change the result?
 The top cell stores melt. Its thickness affects how soon the lid grows and whether the front reaches the thickness limit.
+The values below come from calculations with `separation_heat = "interval"`.
 
-- These values come from calculations with `separation_heat = "interval"`.
 - In one column, top cells of 2000, 1000, 500, 250 and 125 m gave lids of 70.9, 64.2, 78.8, 90.0 and 88.0 m at 100 yr. Even the finest pair differed by 2.3%.
 - The 1000 m cell gave a lid 27% too thin relative to the 125 m cell. The time shift suggests about 6% at 1000 yr and 2% at 3000 yr. Do not infer thicknesses to 2% precision before 3000 yr.
 - At 80% of the cell width, the growth limit can hold the crust too thin. The solver warns once. It sets `lid_stop_with_melt` for each call in which the limit slows growth over melt, even if the cell freezes before the end of the call.
@@ -162,7 +178,7 @@ The top cell stores melt. Its thickness affects how soon the lid grows and wheth
 - The syrup experiments do not establish the flux in rock with 30 to 40% melt. In one column $\min(q_{\rm full},q_v)$ fell from 0.076 to 0.010 W/m² between 22 and 30% melt, while $q_b$ exceeded 3 W/m².
 - In three calculations for one column the heat from below appeared to set the late thickness of about 50 m. The [column comparison](../Validation/surface_lid.md#growth-after-the-lid-closes) limits melt transfer by thermal contact. Without that limit the lid began to thin after about 600 yr.
 
-**Where this is checked.** See [freezing without rising melt](../Validation/surface_lid.md#freezing-without-rising-melt), [a count of melt and crystals](../Validation/surface_lid.md#a-count-of-melt-and-crystals) and [growth after closure](../Validation/surface_lid.md#growth-after-the-lid-closes).
+**Where this is checked.** See [freezing without rising melt](../Validation/surface_lid.md#freezing-without-rising-melt), [the heat of the melt that rises to the lid](../Validation/surface_lid.md#the-heat-of-the-melt-that-rises-to-the-lid) and [growth after closure](../Validation/surface_lid.md#growth-after-the-lid-closes).
 
 ### A crust thicker than the top cell
 

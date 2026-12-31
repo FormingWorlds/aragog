@@ -161,10 +161,10 @@ def test_heat_supply_at_cell_pressure(mode):
         flux = np.interp(entropy, table.entropy, table.melt_flux)
         assert flux == pytest.approx(expected, rel=1.0e-6)
         if mode == 'phase':
-            moved = np.interp(entropy, table.entropy, table.moved_heat)
+            moved = np.interp(entropy, table.entropy, table.counterflow)
             at_x = np.interp(fraction, x, heat)
             assert moved == pytest.approx((1.0 - 0.4 * fraction) * at_x, rel=1.0e-6)
-    assert (table.moved_heat is None) == (s._lid_budget is None) == (mode == 'interval')
+    assert (table.counterflow is None) == (s._lid_budget is None) == (mode == 'interval')
 
 
 @pytest.mark.physics_invariant
@@ -173,11 +173,11 @@ def test_the_solver_checks_the_melt_that_the_lid_takes(share):
     """The solver accepts its growth at 6 melt fractions. With the heat of the whole interval in
     the supply, in the freezing or in both it stops as soon as the cell loses 2e-6 more heat."""
     s = _column(share=share)
-    right, today = s._lid_supply, _column(share=share, heat='interval')._lid_supply
+    right, interval = s._lid_supply, _column(share=share, heat='interval')._lid_supply
     wrong = (
-        right._replace(melt_flux=today.melt_flux),
-        right._replace(moved_heat=None),
-        today,
+        right._replace(melt_flux=interval.melt_flux),
+        right._replace(counterflow=None),
+        interval,
     )
     y = s._S0.copy()
     y[-2:] = (30.0, 30.0 * s._lid_hv.profile_heat(0.0, 950.0, s._lid_T_sol))
@@ -253,7 +253,7 @@ def test_melt_denser_than_the_crystals_supplies_no_heat(share):
     s = _column(share=share, thin=True, grain=0.1)
     assert s.state.separation_law(lid=True)(np.array([[0.3]])).item() < 0.0
     assert np.all(s._lid_supply.melt_flux == 0.0)
-    for x in (0.1, 0.3, 0.9):
+    for x in (0.1, 0.2, 0.3):
         lid = _set_lid(s, x, 300.0, surface=500.0)
         assert lid.rates.speed > 0.0 and lid.rates.stop == 1.0
         assert 0.0 <= lid.F_b - lid.F_c < 1.0e-3 * lid.surf.q_b

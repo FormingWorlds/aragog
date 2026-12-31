@@ -7,7 +7,9 @@ Physics context: ../docs/Explanations/surface_lid.md.
 from __future__ import annotations
 
 import itertools
+import json
 from contextlib import nullcontext
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -19,13 +21,21 @@ from aragog.lid_supply import (
     LidSupply,
     MeltBudget,
     check_melt_budget,
-    heat_moved_by_melt,
+    counterflow_heat,
     lid_growth_rate,
 )
-from aragog.separation import heat_flux_law, heat_of_moving_melt, peak_melt_fraction
+from aragog.separation import (
+    face_flux,
+    heat_flux_law,
+    heat_of_moving_melt,
+    peak_melt_fraction,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60), pytest.mark.physics_invariant]
-RHO = 2910.0  # density of the top cell [kg/m³]
+TABLE = json.loads(
+    (Path(__file__).parent / 'validation/data/lid_supply_heat_mush.json').read_text()
+)
+RHO = TABLE['density']  # density of the top cell [kg/m³]
 F_C = 0.02  # conduction and convection below the lid [W/m²]
 FRACTIONS = (0.03, 0.1, 0.3, 0.6, 0.9)  # melt fraction of the top cell [1]
 SHARES = (1.0, 0.5, 0.1)  # share of the crystals that stays on the lid [1]
@@ -35,16 +45,24 @@ SUPPLIES = (0.3, 0.9, 1.1, 30.0)  # melt that can rise, over the melt that can f
 class Mush:
     """Mush at 1 pressure in which the temperature is linear in the entropy.
 
-    The heat capacity of each phase is constant. The heat of the melt, counted down from the
-    liquidus, and that of the crystals, counted up from the solidus, add up to the heat of the
-    mush at each melt fraction only for ``c_l = c_s + A / 2``, with ``A`` the entropy between
-    solidus and liquidus. The default values are those of peridotite at 40 MPa.
+    The heat capacity of each phase is constant. The default values are those of the tables of
+    MgSiO3 at 40 MPa. The heat of the melt, counted down from the liquidus, and that of the
+    crystals, counted up from the solidus, add up to the heat of the mush at each melt fraction
+    only for ``c_l = c_s + A / 2``, with ``A`` the entropy between solidus and liquidus. The
+    tables meet this within 0.2 % of ``c_l - c_s``.
     """
 
-    def __init__(self, solidus=1468.9, width=367.3, gap=731.8, crystals=1359.7):
-        """Take temperatures [K], the entropy gap and the heat capacity of crystals [J/kg/K]."""
+    def __init__(
+        self,
+        solidus=TABLE['solidus_K'],
+        width=TABLE['liquidus_K'] - TABLE['solidus_K'],
+        gap=TABLE['entropy_gap'],
+        crystals=TABLE['heat_capacity_crystals'],
+        melt=TABLE['heat_capacity_melt'],
+    ):
+        """Take temperatures [K], the entropy gap and the heat capacities [J/kg/K]."""
         self.T_s, self.D, self.A = solidus, width, gap
-        self.c_s, self.c_l = crystals, crystals + 0.5 * gap
+        self.c_s, self.c_l = crystals, melt
         self.H = float(self.excess(1.0))
         self.first, self.last = heat_of_moving_melt(self, np.array([4.0e7]), 'phase')
 
@@ -72,14 +90,18 @@ class Mush:
         """Heat of the moving melt from the code at the melt fraction ``x`` [J/kg]."""
         return self.first[0] + x * (self.last[0] - self.first[0])
 
-    def grow(self, x, share, drive, largest, supply=None, moved=None, xp=np):
+    def counterflow(self, x, share):
+        """Heat that moves against the crystals for 1 kg of arriving melt, from the code [J/kg]."""
+        return counterflow_heat(x, self.first[0], self.last[0], share)
+
+    def grow(self, x, share, drive, largest, supply=None, counterflow=None, xp=np):
         """Growth [kg/m²/s] and heat lost by the cell [W/m²] with the law of the code.
 
-        Callables of a wrong law replace the heat of the rising melt, ``supply(x)``, and the heat
-        that 1 kg of arriving melt moves, ``moved(x, share)`` [J/kg].
+        Callables of a wrong law replace the heat of the rising melt, ``supply(x)``, and that of
+        the counterflow for 1 kg of arriving melt, ``counterflow(x, share)`` [J/kg].
         """
         supply = supply or self.heat
-        moved = moved or (lambda x, s: heat_moved_by_melt(x, self.first[0], self.last[0], s))
+        counterflow = counterflow or self.counterflow
         speed, loss, _ = lid_growth_rate(
             drive + F_C,
             F_C,
@@ -89,7 +111,7 @@ class Mush:
             self.H,
             1.0e5,
             share,
-            moved(x, share),
+            counterflow(x, share),
             xp=xp,
         )
         return RHO * np.asarray(speed), np.asarray(loss)
@@ -117,16 +139,11 @@ def count(mush, x, share, drive, largest):
     return growth
 
 
-def cases(mush, drive=5.0):
-    """Yield the melt fraction, the share of crystals and the largest mass flux [kg/m²/s]."""
-    for x, share, ratio in itertools.product(FRACTIONS, SHARES, SUPPLIES):
-        yield x, share, ratio * drive / mush.heat(x)
-
-
-def largest_error(mush, wrong=None, xp=np, drive=5.0):
+def largest_error(mush, wrong=None, xp=np):
     """Largest relative error of the growth against the count over all cases [1]."""
-    errors = []
-    for x, share, largest in cases(mush, drive):
+    drive, errors = 5.0, []
+    for x, share, ratio in itertools.product(FRACTIONS, SHARES, SUPPLIES):
+        largest = ratio * drive / mush.heat(x)
         growth, _ = mush.grow(x, share, drive, largest, **(wrong or {}), xp=xp)
         errors.append(abs(growth / count(mush, x, share, drive, largest) - 1.0))
     assert len(errors) == 60
@@ -138,20 +155,18 @@ def wrong_laws(mush):
 
     def both(heat):
         """Use ``heat(x)`` [J/kg] for the rising melt and for the melt that freezes."""
-        return dict(supply=heat, moved=lambda x, share: (1.0 - share * x) * heat(x))
+        return dict(supply=heat, counterflow=lambda x, share: (1.0 - share * x) * heat(x))
 
     def mixture(x):
         """Return the heat T dS that melts the mush [J/kg]."""
         return (mush.T_s + x * mush.D) * mush.A
 
-    def interval(x, share=None):
-        """Return the heat of the whole interval, or None for the law that uses it."""
-        return mush.H if share is None else None
-
+    supply = dict(supply=lambda x: mush.H)
+    freezing = dict(counterflow=lambda x, share: None)  # the law then takes the whole interval
     return {
-        'interval in the supply only': dict(supply=interval),
-        'interval in the freezing only': dict(moved=interval),
-        'interval in both': dict(supply=interval, moved=interval),
+        'interval in the supply only': supply,
+        'interval in the freezing only': freezing,
+        'interval in both': supply | freezing,
         'no heat of the crystals': both(lambda x: mixture(x) - mush.D * x * mush.c_l),
         'heat capacities exchanged': both(
             lambda x: mixture(x) - mush.D * (x * mush.c_s + (1.0 - x) * mush.c_l)
@@ -192,12 +207,12 @@ def test_a_wrong_heat_fails_the_count(name):
     drive=st.floats(1.0e-3, 1.0e6),
     ratio=st.floats(1.0e-3, 1.0e3),
 )
-def test_the_growth_follows_the_count_in_any_mush(
+def test_the_growth_follows_the_count_in_any_consistent_mush(
     solidus, width, gap, crystals, x, share, drive, ratio
 ):
-    """Over the full range of the inputs the growth equals the count within 1 %, and the cell loses
-    between ``F_c`` and the heat that the lid takes."""
-    mush = Mush(solidus, width, gap, crystals)
+    """Where the heats of melt and crystals add up to that of the mush, the growth equals the count
+    within 1 %. The cell loses between ``F_c`` and the heat that the lid takes."""
+    mush = Mush(solidus, width, gap, crystals, crystals + 0.5 * gap)
     assume(mush.first[0] > 0.05 * solidus * gap)
     largest = ratio * drive / mush.heat(x)
     growth, loss = mush.grow(x, share, drive, largest)
@@ -210,40 +225,39 @@ def test_the_growth_follows_the_count_in_any_mush(
 def test_limits_with_the_heat_of_the_whole_interval(xp, share):
     """The heat of the whole interval is right in 2 limits, and there both laws agree: a mush that
     melts at 1 temperature, and clear melt at or above the liquidus that keeps all crystals."""
-    today = wrong_laws(narrow := Mush(width=0.0))['interval in both']
+    interval = wrong_laws(narrow := Mush(width=0.0))['interval in both']
     for x, ratio in itertools.product((0.0, *FRACTIONS, 1.0), SUPPLIES):
         inputs = x, share, 5.0, ratio * 5.0 / narrow.H
-        for new, old in zip(narrow.grow(*inputs, xp=xp), narrow.grow(*inputs, **today, xp=xp)):
+        for new, old in zip(
+            narrow.grow(*inputs, xp=xp), narrow.grow(*inputs, **interval, xp=xp)
+        ):
             assert new == pytest.approx(old, rel=1.0e-12)
     mush = Mush()
-    moved = heat_moved_by_melt(1.0, mush.first[0], mush.last[0], share)
+    counterflow = mush.counterflow(1.0, share)
     for excess in (mush.H, 1.2 * mush.H):
         fixed = 5.0, 0.0, 1.0e9, RHO, excess, mush.H, 1.0e5, share
-        new, old = (float(lid_growth_rate(*fixed, m, xp=xp)[0]) for m in (moved, None))
+        new, old = (float(lid_growth_rate(*fixed, m, xp=xp)[0]) for m in (counterflow, None))
         assert new >= old
         assert (new == pytest.approx(old, rel=1.0e-12)) == (share != 0.5)
 
 
-def budget_of(mush, strength=0.02):
-    """Return the melt budget and the table of a lid over ``mush`` with a flux ``x³ (1 - x)``."""
-
-    def law(x):
-        """Mass flux of the melt against the crystals [kg/m²/s]."""
-        return strength * x**3 * (1.0 - x)
-
-    peak = peak_melt_fraction(heat_flux_law(law, mush.first, mush.last), 1)
-    return MeltBudget(law, peak, mush.first, mush.last)
+def budget_of(mush, strength):
+    """Return the melt budget at 1025 melt fractions for the mass flux ``strength x³ (1 - x)``."""
+    heat_law = heat_flux_law(lambda x: strength * x**3 * (1.0 - x), mush.first, mush.last)
+    peak = peak_melt_fraction(heat_law, 1)
+    return MeltBudget(np.linspace(0.0, 1.0, 1025), heat_law, peak, mush.first, mush.last)
 
 
 def largest_flux(budget, mush, x):
-    """Largest mass flux [kg/m²/s] at ``x``; above the peak the face carries the peak heat."""
-    supplier = min(x, budget.peak[0])
-    return budget.law(supplier) * mush.heat(supplier) / mush.heat(x)
+    """Largest mass flux [kg/m²/s] at ``x`` from a table with the nodes of the budget."""
+    zeros = np.zeros_like(budget.fraction)
+    supply = face_flux(budget.heat_law, budget.fraction, zeros, budget.peak)
+    return np.interp(x, budget.fraction, supply) / mush.heat(x)
 
 
 def check(mush, budget, x, share, drive, growth, loss):
     """Pass a growth [kg/m²/s] and a heat loss [W/m²] to the check of the solver."""
-    table = LidSupply(None, None, None, mush.H, 0.0, share)
+    table = LidSupply(budget.fraction, None, None, mush.H, 0.0, share, None)
     state = dict(rho=RHO, dh=mush.excess(x), q_b=drive + F_C, F_c=F_C)
     check_melt_budget(budget, table, x, **state, F_base=loss, speed=growth / RHO)
 
@@ -303,18 +317,19 @@ def test_the_check_finds_a_growth_that_is_a_little_too_slow(strength, message):
 
 @pytest.mark.reference_pinned
 def test_growth_against_the_count_from_solidus_to_liquidus(validation_plot):
-    """With 5 W/m² the growth over a mush equals the count within 1 % at 21 melt fractions."""
+    """With 5 W/m² the growth over a mush of MgSiO3 equals the count within 1 % at 34 melt
+    fractions, with the mass flux of the separation law in a column of 1 Earth mass."""
     mush, drive = Mush(), 5.0
-    budget = budget_of(mush)
     to_speed = 1.0e3 * Julian_year / RHO  # kg/m²/s to mm/yr
-    x = np.geomspace(0.02, 0.98, 21)
-    largest = np.array([largest_flux(budget, mush, v) for v in x])
-    today = wrong_laws(mush)['interval in both']
+    x, law = np.array(TABLE['melt_fraction']), np.array(TABLE['mass_flux'])
+    # Above the peak the face carries the peak of the heat flux.
+    largest = np.maximum.accumulate(law * mush.heat(x)) / mush.heat(x)
+    interval = wrong_laws(mush)['interval in both']
     curves = {}
     for share in (1.0, 0.5):
         exact = np.array([count(mush, v, share, drive, m) for v, m in zip(x, largest)])
         code = [mush.grow(v, share, drive, m)[0] for v, m in zip(x, largest)]
-        whole = [mush.grow(v, share, drive, m, **today)[0] for v, m in zip(x, largest)]
+        whole = [mush.grow(v, share, drive, m, **interval)[0] for v, m in zip(x, largest)]
         np.testing.assert_allclose(code, exact, rtol=0.01)
         assert np.max(np.abs(whole / exact - 1.0)) > 0.4
         curves[share] = [to_speed * np.asarray(v) for v in (exact, code, whole)]

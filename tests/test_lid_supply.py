@@ -261,7 +261,7 @@ def test_freezing_without_melt_supply(validation_plot):
                 h_top=1.0e6,
                 delta_lo=1.0e-8,
                 heating=0.0,
-                supply=(0.0, H, 1.0),
+                supply=(0.0, H, 1.0, None),
             )
             return rates.ddelta, rates.dE
 
@@ -307,7 +307,7 @@ def test_convection_continuous_across_mush(xp):
     log_eta = 18.0 - 19.0 * 0.5 * (1.0 + xp.tanh((x - 0.36) / 0.05))
     eta = 10.0**log_eta
     slope = 19.0 * 0.5 * math.log(10.0) / (0.05 * 367.0) / (xp.cosh((x - 0.36) / 0.05) ** 2)
-    table = LidSupply(x, slope, x * 0.0, H, 0.019, 1.0)
+    table = LidSupply(x, slope, x * 0.0, H, 0.019, 1.0, None)
     args = 4.0, RHO, 1200.0, 3.0e-5, 9.8, eta
     b = (3.0e-5 * RHO * 9.8 / (4.0 / RHO / 1200.0 * eta)) ** (1.0 / 3.0)
     full = 0.4 * (367.0 * x) ** (4.0 / 3.0) * b
@@ -352,7 +352,12 @@ def test_heat_of_cell_and_retreating_lid(jump):
     incoming, surface = 13.0, 6.0
     liquid = RHO * (1.0e6 + jump)
     rates = sl.lid_rates(
-        hv=hv, surf=sl.LidSurface(*surf), F_b=7.0, h_top=1000.0, supply=(1.0, H, 1.0), **args
+        hv=hv,
+        surf=sl.LidSurface(*surf),
+        F_b=7.0,
+        h_top=1000.0,
+        supply=(1.0, H, 1.0, None),
+        **args,
     )
     gain = incoming - rates.F_fluid - liquid * rates.ddelta + rates.dE
     assert gain == pytest.approx(incoming - surface, rel=0, abs=1.0e-12)
@@ -365,7 +370,7 @@ def test_heat_of_cell_and_retreating_lid(jump):
 def test_heat_sum_with_partial_cover(xp, cover):
     """The exposed melt and the relaxation of the lid conserve the heat of cell and lid."""
     hv, surf, args = _covered_lid(100.0, 1.0e5)
-    args.update(w=cover, F_grid=900.0, F_b=7.0, h_top=1000.0, supply=(1.0, H, 1.0))
+    args.update(w=cover, F_grid=900.0, F_b=7.0, h_top=1000.0, supply=(1.0, H, 1.0, None))
     if xp is np:
         rates = sl.lid_rates(hv=hv, surf=sl.LidSurface(*surf), **args)
         speed, gain, surface, loss = rates.ddelta, rates.dE, rates.F_top, rates.F_fluid
@@ -439,7 +444,7 @@ def test_growth_after_closure(validation_plot):
 def test_stop_requires_growth_without_the_limit(xp, retention):
     """When melt supplies all the heat and no crystals stay, the cap has no effect."""
     hv, surf, args = _covered_lid(800.0, 1.0e5)
-    args.update(F_b=1.0, supply=(5.0, H, retention))
+    args.update(F_b=1.0, supply=(5.0, H, retention, None))
     if xp is np:
         args.update(hv=hv, surf=sl.LidSurface(*surf))
         free = sl.lid_rates(h_top=2000.0, **args).ddelta

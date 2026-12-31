@@ -420,7 +420,7 @@ class _LidEval:
     rho: float
     surface: _balance.Balance | None = None
     law: _balance.SurfaceLaw | None = None
-    F_c: float | None = None  # conduction and convection below the lid, with the supply law
+    F_c: float | None = None  # part of F_b by conduction and convection, with the supply law
 
 
 def _validate_eos_radius_range(mesh_params) -> None:
@@ -3225,9 +3225,9 @@ class EntropySolver:
             self._lid_S_sol_stag = np.ravel(eos.solidus_entropy(self._P_stag_flat))
             self._lid_k_crust = self._lid_k * float(self.parameters.energy.conduction)
             if bc.lid_base_supply:
-                self._lid_supply = _supply.build_supply(self, bc.lid_crystal_retention)
-                if self.state._separation_heat == 'phase':
-                    self._lid_budget = _supply.melt_budget(self)
+                self._lid_supply, self._lid_budget = _supply.build_supply(
+                    self, bc.lid_crystal_retention
+                )
         r_stag = np.asarray(self.evaluator.mesh.staggered.radii).ravel()
         self._lid_z_stag = (float(r[-1]) - r_stag)[::-1]  # depths [m], top cell first
         self._lid_active = True
@@ -4476,7 +4476,7 @@ class EntropySolver:
         _supply.check_melt_budget(
             self._lid_budget,
             self._lid_supply,
-            float(np.asarray(self.entropy_eos.melt_fraction(self._lid_P, ev.S_f)).item()),
+            ev.S_f,
             rho=ev.rho,
             dh=(ev.H_f - ev.H_b) / ev.rho,
             q_b=ev.surf.q_b,
