@@ -4045,14 +4045,15 @@ class EntropySolver:
         return start
 
     def check_new_lid_heat(self) -> None:
-        """Check the initial heat of a new mush lid on a restored entropy profile.
+        """Check the initial heat and surface of a new mush lid on a restored entropy profile.
 
         Call after the mesh and entropy restore, only for a snapshot without a lid state.
 
         Raises
         ------
         ValueError
-            If the initial profile fails the heat check for an accepted step.
+            If the initial profile fails the heat check for an accepted step, or if the lid
+            surface that balances the loss is not above 0 K.
         """
         if not self._lid_mush:
             return
@@ -4062,19 +4063,25 @@ class EntropySolver:
         y = trial._prepare_lid_start(self._S0.copy())
         trial._dSdt_single(t, y)
         ev = trial._lid_last
+        limit = f' Heat limit {_balance.HEAT_RTOL * abs(ev.E):.6g} J/m².'
         try:
             _balance.check_heat(ev, self._lid_hv)
+            limit = ''  # the heat fits: only the surface can still refuse the lid
+            if ev.surface is not None and not ev.surf.T_s > 0.0:
+                raise _balance.LidFluxError(
+                    f'The lid surface {ev.surf.T_s:.2f} K is not above 0 K: '
+                    'the skin cannot carry the loss'
+                )
         except _balance.LidFluxError as exc:
             ground = self._lid_held_surface()
             if ground is None:
                 ground = ev.surf.T_s
             cell = float(np.asarray(self._lid_props.temperature(self._lid_P, ev.S_f)).item())
-            limit = _balance.HEAT_RTOL * abs(ev.E)
             raise ValueError(
                 f'Cannot start a new lid at {t:.12g} yr. Ground {ground:.2f} K, '
                 f'top cell {cell:.2f} K, solidus {self._lid_T_sol:.2f} K, '
                 f'ground minus solidus {ground - self._lid_T_sol:+.2f} K. '
-                f'{exc}. Heat limit {limit:.6g} J/m². Start from an earlier row.'
+                f'{exc}.{limit} Start from an earlier row.'
             ) from exc
 
     def _lid_fit_start(self, t_yr: float, y: npt.NDArray) -> npt.NDArray:

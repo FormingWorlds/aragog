@@ -254,7 +254,9 @@ class TestOpenFluxNumpy:
                 s.check_new_lid_heat()
             assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
             assert f'lid surface {surface:.2f} K is not above 0 K' in str(error.value)
-            assert 'misses the stored heat' not in str(error.value)
+            assert 'stored heat' not in str(error.value) and 'Heat limit' not in str(
+                error.value
+            )
         else:
             s.check_new_lid_heat()
             assert surface == pytest.approx(190.37, abs=0.01)
