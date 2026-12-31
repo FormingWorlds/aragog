@@ -234,32 +234,50 @@ class TestOpenFluxNumpy:
 
     @pytest.mark.physics_invariant
     @pytest.mark.parametrize(
-        'skin, flux, refused',
-        [(40.0, 70.0e3, True), (200.0, 320.0e3, True), (40.0, 50.0e3, False)],
+        'skin, surface, held',
+        [
+            (40.0, -310.0, True),
+            (200.0, -160.0, True),
+            (40.0, 190.0, True),
+            (32.0, -0.001, True),
+            (32.0, 0.0, True),
+            (32.0, 0.001, True),
+            (32.0, -1.0, False),
+        ],
     )
-    def test_a_new_lid_needs_a_surface_above_0_k(self, eos, skin, flux, refused):
-        """A ground 100 K below the solidus gives a profile that holds the heat at each loss. A loss
-        that the skin carries only from a surface below 0 K is refused all the same."""
+    def test_a_new_lid_needs_a_surface_above_0_k(self, eos, skin, surface, held):
+        """At full cover and zero slope the heat balance can require a surface at 0 K."""
+        from copy import copy
+
         from aragog import lid_balance
 
         solidus = _open_solver(eos)._lid_T_sol
-        s = _open_solver(eos, G=0.0, F_atm=flux, T_s=solidus - 100.0, delta_on=0.05)
+        ground = solidus - 100.0 if held else None
+        flux = skin * (solidus - surface)
+        s = _open_solver(eos, G=0.0, F_atm=flux, T_s=ground, delta_on=0.05)
         s.parameters.boundary_conditions.open_skin_conductance = skin
         s.set_initial_entropy(s._lid_S_sol + 3.0)
-        # Zero slope at full cover: the whole loss passes the skin.
-        surface = solidus - flux / skin
-        assert (surface <= 0.0) is refused
-        if refused:
+        trial = copy(s)
+        y = trial._prepare_lid_start(s._S0.copy())
+        trial._dSdt_single(s.parameters.solver.start_time, y)
+        assert trial._lid_last.surf.T_s == pytest.approx(surface, abs=1e-10)
+        start = s._S0.copy()
+        last, lid = object(), object()
+        s._lid_last, s._lid_y = last, lid
+        if surface <= 0.0:
             with pytest.raises(ValueError, match='Start from an earlier row') as error:
                 s.check_new_lid_heat()
             assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
-            assert f'lid surface {surface:.2f} K is not above 0 K' in str(error.value)
-            assert 'stored heat' not in str(error.value) and 'Heat limit' not in str(
-                error.value
-            )
+            text = str(error.value)
+            assert f'lid surface {surface:.2f} K is not above 0 K' in text
+            assert 'stored heat' not in text and 'Heat limit' not in text
+            assert ('Ground ' in text) is held
+            assert ('ground minus solidus' in text) is held
+            assert 'skin cannot carry' not in text
         else:
             s.check_new_lid_heat()
-            assert surface == pytest.approx(190.37, abs=0.01)
+        assert s._lid_last is last and s._lid_y is lid
+        np.testing.assert_array_equal(s._S0, start)
 
     def test_the_held_lid_takes_the_surface_temperature(self, eos):
         """The lid surface sits at ``surface_temperature`` and its loss is the conduction to it."""
