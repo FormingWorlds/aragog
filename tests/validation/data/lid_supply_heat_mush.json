@@ -1,6 +1,6 @@
 {
 "source":"Tables of MgSiO3 (PALEOS-2phase, solidus at 0.8 of the liquidus temperature) and mass flux of the separation law at the base of a lid at 40.1 MPa, from an Aragog column of 1 Earth mass with 160 radial levels and a top cell of 1000 m.",
-"units":{"solidus_K":"K","liquidus_K":"K","entropy_gap":"J/kg/K from solidus to liquidus","heat_capacity_crystals":"J/kg/K at the solidus","heat_capacity_melt":"J/kg/K at the liquidus","density":"kg/m³ of the top cell","melt_fraction":"1","mass_flux":"kg/m²/s of melt against the crystals to a solid receiver"},
+"units":{"solidus_K":"K","liquidus_K":"K","entropy_gap":"J/kg/K from solidus to liquidus","heat_capacity_crystals":"J/kg/K at the solidus","heat_capacity_melt":"J/kg/K at the liquidus","density":"kg/m³ of the top cell","melt_fraction":"1","mass_flux":"kg/m²/s of melt against the crystals from the separation law at the melt fraction"},
 "comparison":"The heat capacities differ by 0.501 of the entropy gap. The count of melt and crystals is exact at 0.5.",
 "solidus_K":1468.8799,
 "liquidus_K":1836.1519,
@@ -9,5 +9,5 @@
 "heat_capacity_melt":1726.395,
 "density":2909.9036,
 "melt_fraction":[0.020019531,0.022705078,0.025390625,0.028808594,0.032470703,0.036621094,0.041503906,0.046875,0.052978516,0.059814453,0.067382813,0.076171875,0.086181641,0.097167969,0.10986328,0.12402344,0.13989258,0.15820312,0.1784668,0.20166016,0.2277832,0.25708008,0.29052734,0.32788086,0.37036133,0.41821289,0.47241211,0.53344727,0.60253906,0.68041992,0.76831055,0.78955078,0.86767578,0.97998047],
-"mass_flux":[1.5557449e-06,2.314777e-06,3.2697324e-06,4.7965195e-06,6.8555816e-06,9.7626043e-06,1.4011832e-05,1.9778182e-05,2.7951336e-05,4.0543364e-05,6.4190014e-05,0.00011771473,0.000230845,0.00044077582,0.00083783093,0.0015584994,0.0028601473,0.0052717661,0.0095078706,0.017099032,0.030303077,0.052696823,0.090524666,0.15123793,0.24686654,0.38909667,0.58801834,0.83943133,1.1331857,1.780189,4.0435758,4.1868372,4.1868395,4.1868395]
+"mass_flux":[1.5557449e-06,2.314777e-06,3.2697324e-06,4.7965195e-06,6.8555816e-06,9.7626043e-06,1.4011832e-05,1.9778182e-05,2.7951336e-05,4.0543364e-05,6.4190014e-05,0.00011771473,0.000230845,0.00044077582,0.00083783093,0.0015584994,0.0028601473,0.0052717661,0.0095078706,0.017099032,0.030303077,0.052696823,0.090524666,0.15123793,0.24686654,0.38909667,0.58801834,0.83943133,1.1331857,1.780189,4.0435758,4.1868372,3.1685353,0.5260859]
 }

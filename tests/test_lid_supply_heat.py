@@ -221,6 +221,25 @@ def test_the_growth_follows_the_count_in_any_consistent_mush(
     assert F_C * (1.0 - 1.0e-9) - 1.0e-9 * drive <= loss <= (drive + F_C) * (1.0 + 1.0e-12)
 
 
+@pytest.mark.parametrize('share', SHARES)
+def test_the_growth_follows_the_count_where_the_other_limit_takes_over(share):
+    """The growth holds within 0.5 % at the melt supply where both limits give the same speed. A
+    misfit of the heats counts most there, so the mush has the consistent heat of the melt."""
+    mush = Mush(melt=TABLE['heat_capacity_crystals'] + 0.5 * TABLE['entropy_gap'])
+    for x in FRACTIONS:
+        arriving = share * mush.excess(x) + mush.counterflow(x, share)
+        switch = (
+            1.0 - share * mush.excess(x) / arriving
+        )  # heat of the rising melt over the drive
+        speeds = []
+        for ratio in (0.98 * switch, switch, min(1.02 * switch, 1.0)):
+            inputs = x, share, 5.0, ratio * 5.0 / mush.heat(x)
+            speeds.append(float(mush.grow(*inputs)[0]))
+            assert speeds[-1] == pytest.approx(count(mush, *inputs), rel=5.0e-3)
+        assert speeds[0] > speeds[1] * (1.0 + 1.0e-3)
+        assert speeds[2] == pytest.approx(speeds[1], rel=5.0e-3)
+
+
 @pytest.mark.parametrize('share', [0.0, 0.5, 1.0])
 def test_limits_with_the_heat_of_the_whole_interval(xp, share):
     """The heat of the whole interval is right in 2 limits, and there both laws agree: a mush that
@@ -298,6 +317,17 @@ def test_the_check_refuses_the_heat_of_the_whole_interval(name):
             refused[law] += slower
     assert 10 < refused[name] < 65
     assert refused['interval in both'] == 75
+
+
+@pytest.mark.parametrize('share', [1.0e-300, 1.0e-9, 1.0e-3, 1.0])
+def test_the_check_refuses_a_front_that_stands_still(share):
+    """However few crystals must stay on the lid, a front that takes none of them fails."""
+    mush = Mush()
+    budget = budget_of(mush, 10.0)
+    right = mush.grow(0.4, share, 5.0, largest_flux(budget, mush, 0.4))
+    check(mush, budget, 0.4, share, 5.0, *right)
+    with pytest.raises(RuntimeError, match='keeps the share 0 '):
+        check(mush, budget, 0.4, share, 5.0, 0.0, 5.0 + F_C)
 
 
 @pytest.mark.parametrize('strength, message', [(1.0e-3, 'needs melt'), (10.0, 'keeps')])

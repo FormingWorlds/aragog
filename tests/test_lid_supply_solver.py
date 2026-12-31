@@ -7,6 +7,7 @@ from contextlib import nullcontext
 import numpy as np
 import pytest
 
+from aragog import lid_supply
 from aragog.parser import SolidRheologyParams
 from aragog.separation import SEPARATION_HEAT_MODES, heat_of_moving_melt
 from aragog.solver.entropy_solver import EntropySolver
@@ -199,6 +200,24 @@ def test_the_solver_checks_the_melt_that_the_lid_takes(share):
     assert refused[0] > 0
     assert (refused[1] > 0) == (share > 0.0)
     assert refused[2] == (5 if share > 0.0 else refused[0])
+
+
+@pytest.mark.physics_invariant
+def test_the_check_does_not_take_its_heat_from_the_table_of_the_lid(monkeypatch):
+    """The solver refuses its growth when the table is built with the heat of the interval."""
+    modes = []
+
+    def swapped(eos, pressure, mode):
+        """Return the heat of the whole interval at the first call, for the table."""
+        modes.append(mode)
+        return heat_of_moving_melt(eos, pressure, 'interval' if len(modes) == 1 else mode)
+
+    monkeypatch.setattr(lid_supply, 'heat_of_moving_melt', swapped)
+    s = _column(share=1.0)
+    assert modes[0] == 'phase' and s._lid_budget is not None
+    _set_lid(s, 0.2, 30.0)
+    with pytest.raises(RuntimeError, match='the lid '):
+        s._check_lid_step(s._lid_delta_lo, 0, 0.0)
 
 
 def _set_lid(s, x, thickness, surface=950.0):
