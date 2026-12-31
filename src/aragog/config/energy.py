@@ -11,6 +11,7 @@ import numpy as np
 import numpy.typing as npt
 
 from aragog.config.boundary import is_finite_real
+from aragog.separation import SEPARATION_HEAT_DEFAULT, check_separation_heat
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
@@ -171,6 +172,12 @@ class EnergyConfig:
         Negative settings specify constant values before the thermal floor acts.
         Default 1e-8. Zero gives the hard switch. A positive width must lie in [1e-30, 1e3]
         and requires convective_threshold 0 at configuration and state initialisation.
+    separation_heat : str
+        Heat that 1 kg of melt carries as it moves against crystals. ``'phase'`` (default): the
+        heat of the phase change at the melt fraction of the face
+        (:func:`aragog.separation.heat_of_moving_melt`). ``'interval'``: the heat that melts the
+        whole interval, which includes the warming of crystals and melt from solidus to
+        liquidus; for a comparison with SPIDER or to repeat a run made with it.
     phase_smoothing : str
         Phase-boundary smoothing of J_grav (the mixing flux has none):
         ``'tanh'`` (SPIDER parity, production default) or
@@ -342,4 +349,8 @@ class EnergyConfig:
     phase_boundary_max_step_yr: float = attrs.field(
         default=PHASE_BOUNDARY_MAX_STEP_YR,
         validator=lambda _inst, _attr, value: check_phase_boundary_max_step_yr(value),
+    )
+    separation_heat: str = attrs.field(
+        default=SEPARATION_HEAT_DEFAULT,
+        validator=lambda _inst, _attr, value: check_separation_heat(value),
     )

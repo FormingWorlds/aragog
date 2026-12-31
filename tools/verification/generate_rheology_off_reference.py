@@ -81,9 +81,8 @@ def _phase_params(params):
     """
     from aragog.jax.phase import PhaseParams
 
-    width = {}
-    if hasattr(params.energy, 'mlt_switch_width'):
-        width['mlt_switch_width'] = float(params.energy.mlt_switch_width)
+    names = ('mlt_switch_width', 'separation_heat')
+    present = {n: getattr(params.energy, n) for n in names if hasattr(params.energy, n)}
     return PhaseParams(
         phi_rheo=float(params.phase_mixed.rheological_transition_melt_fraction),
         phi_width=float(params.phase_mixed.rheological_transition_width),
@@ -102,7 +101,7 @@ def _phase_params(params):
         kappah_floor=float(params.energy.kappah_floor),
         phase_smoothing=params.energy.phase_smoothing,
         separation_viscosity=params.phase_mixed.separation_viscosity,
-        **width,
+        **present,
     )
 
 
@@ -234,10 +233,11 @@ def _uniform_mesh(mesh, **changes):
 
 
 def _hard_switch(energy, **changes):
-    """``energy`` with ``changes`` and the hard convection switch of the reference test, where
-    the tree has the width of the switch."""
-    width = {'mlt_switch_width': 0.0} if hasattr(energy, 'mlt_switch_width') else {}
-    return replace(energy, **changes, **width)
+    """``energy`` with ``changes``, the hard convection switch and the separation heat of the
+    reference test, where the tree has these 2 settings."""
+    fixed = {'mlt_switch_width': 0.0, 'separation_heat': 'interval'}
+    present = {name: value for name, value in fixed.items() if hasattr(energy, name)}
+    return replace(energy, **changes, **present)
 
 
 def _keep_other_arrays(new, old, commit_sha, prefixes):

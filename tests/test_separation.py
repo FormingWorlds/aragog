@@ -179,12 +179,12 @@ def test_each_face_has_its_own_peak():
     np.testing.assert_allclose(face_flux(law, np.ones(3), np.zeros(3), peak), law(peak))
 
 
-PRESSURE, LATENT = np.array([1e9, 5e9]), np.array([1e6, 1e6])
+PRESSURE = np.array([1e9, 5e9])
 
 
 def several_peaks(x):
     """1 peak on the first face and 3 on the second, with dips of about 20 % between them."""
-    j = x * (1.0 - x)
+    j = 1e6 * x * (1.0 - x)
     j[:, 1] *= 0.6 + 0.4 * np.cos(4.0 * np.pi * x[:, 1]) ** 2 + 0.3 * x[:, 1]
     return j
 
@@ -194,9 +194,9 @@ def several_peaks(x):
     [
         several_peaks,
         lambda x: -several_peaks(x),
-        lambda x: np.where(x > 0.9, np.nan, x * (1.0 - x)),
-        lambda x: np.where(x == 0.5 + 1 / 8192, np.inf, x * (1.0 - x)),
-        lambda x: np.where(x == 0.5 + 1 / 8192, np.nan, 1e-12 * x * (1.0 - x)),
+        lambda x: np.where(x > 0.9, np.nan, 1e6 * x * (1.0 - x)),
+        lambda x: np.where(x == 0.5 + 1 / 8192, np.inf, 1e6 * x * (1.0 - x)),
+        lambda x: np.where(x == 0.5 + 1 / 8192, np.nan, 1e-6 * x * (1.0 - x)),
     ],
     ids=[
         'second peak',
@@ -209,7 +209,7 @@ def several_peaks(x):
 def test_a_law_without_a_single_peak_is_refused(law):
     """A second peak of either sign and a law that is not finite both stop the setup."""
     with pytest.raises(ValueError, match='more than 1 peak'):
-        check_single_peak(law, PRESSURE, LATENT)
+        check_single_peak(law, PRESSURE)
 
 
 @pytest.mark.parametrize('distance', [1e-3, 1e-5])
@@ -219,10 +219,10 @@ def test_a_second_peak_next_to_a_pure_phase_is_refused(end, distance):
     second peak there, at up to half of the height of the main peak."""
 
     def law(x):
-        return x * (1.0 - x) * np.where(np.abs(x - end) < distance, 0.12 / distance, 1.0)
+        return 1e6 * x * (1.0 - x) * np.where(np.abs(x - end) < distance, 0.12 / distance, 1.0)
 
     with pytest.raises(ValueError, match='more than 1 peak'):
-        check_single_peak(law, PRESSURE, LATENT)
+        check_single_peak(law, PRESSURE)
 
 
 def test_a_narrow_dip_anywhere_on_the_law_is_refused():
@@ -231,10 +231,10 @@ def test_a_narrow_dip_anywhere_on_the_law_is_refused():
     for at in np.concatenate([np.linspace(0.05, 0.45, 20), np.linspace(0.55, 0.95, 20)]):
 
         def law(x, at=at):
-            return x * (1.0 - x) * np.where(np.abs(x - at) < 0.00055, 0.5, 1.0)
+            return 1e6 * x * (1.0 - x) * np.where(np.abs(x - at) < 0.00055, 0.5, 1.0)
 
         with pytest.raises(ValueError, match='more than 1 peak'):
-            check_single_peak(law, PRESSURE, LATENT)
+            check_single_peak(law, PRESSURE)
 
 
 def test_a_peak_that_the_search_does_not_find_is_refused():
@@ -242,53 +242,54 @@ def test_a_peak_that_the_search_does_not_find_is_refused():
     law is refused; a peak that one of them touches is found."""
 
     def peak_at(middle):
-        return lambda x: np.maximum(0.0, 1.0 - ((x - middle) / 0.012) ** 2) ** 2
+        return lambda x: 1e6 * np.maximum(0.0, 1.0 - ((x - middle) / 0.012) ** 2) ** 2
 
     assert flux(peak_at(0.84), 1.0, 0.2) == 0.0
     with pytest.raises(ValueError, match='a peak that is too narrow'):
-        check_single_peak(peak_at(0.84), PRESSURE, LATENT)
-    assert flux(peak_at(0.88), 1.0, 0.2) == pytest.approx(1.0, rel=1e-5)
-    check_single_peak(peak_at(0.88), PRESSURE, LATENT)
+        check_single_peak(peak_at(0.84), PRESSURE)
+    assert flux(peak_at(0.88), 1.0, 0.2) == pytest.approx(1e6, rel=1e-5)
+    check_single_peak(peak_at(0.88), PRESSURE)
 
 
 def test_the_refusal_names_the_face():
     """The message gives the number of bad faces and the pressure of the first one."""
     with pytest.raises(ValueError, match=r'at 1 face\(s\), first at 5 GPa'):
-        check_single_peak(several_peaks, PRESSURE, LATENT)
+        check_single_peak(several_peaks, PRESSURE)
 
 
 @pytest.mark.parametrize('at', [0.25, 0.75], ids=['below the peak', 'above the peak'])
 def test_a_dip_may_change_the_heat_flux_by_1e_3_w_m2(at):
-    """The parabola with a dip at 1 melt fraction, on each side of its peak of 0.25 kg/m^2/s, at a
-    latent heat of 1e6 J/kg: a dip of 5e-4 W/m^2 passes and one of 2e-3 W/m^2 is refused."""
+    """The parabola with a dip at 1 melt fraction, on each side of its peak of 2.5e5 W/m^2: a dip
+    of 5e-4 W/m^2 passes and one of 2e-3 W/m^2 is refused."""
 
     def dipped(depth):
         step = 1.0 / (CHECK_GRID - 1)
-        next_value = (0.25 - step) * (0.75 + step)  # parabola at the next point of the check
-        return lambda x: np.where(x == at, next_value - depth / 1e6, x * (1.0 - x))
+        next_value = 1e6 * (0.25 - step) * (0.75 + step)  # at the next point of the check
+        return lambda x: np.where(x == at, next_value - depth, 1e6 * x * (1.0 - x))
 
-    check_single_peak(dipped(5e-4), PRESSURE, LATENT)
+    check_single_peak(dipped(5e-4), PRESSURE)
     with pytest.raises(ValueError, match=r'an error of 0.002 W/m\^2'):
-        check_single_peak(dipped(2e-3), PRESSURE, LATENT)
+        check_single_peak(dipped(2e-3), PRESSURE)
 
 
 def test_the_search_may_miss_the_peak_by_1e_6_of_its_height():
-    """A law with a flat top of 0.2 kg/m^2/s and 1 higher value on it, which the search does not
+    """A law with a flat top of 2e5 W/m^2 and 1 higher value on it, which the search does not
     find: 5e-7 higher passes and 2e-6 higher is refused."""
 
     def bump(height):
         at = 0.5 + 5.0 / (CHECK_GRID - 1)
-        return lambda x: np.minimum(x * (1.0 - x), 0.2) * np.where(x == at, 1.0 + height, 1.0)
+        factor = 1e6, 1e6 * (1.0 + height)
+        return lambda x: np.minimum(x * (1.0 - x), 0.2) * np.where(x == at, *factor[::-1])
 
-    check_single_peak(bump(5e-7), PRESSURE, LATENT)
+    check_single_peak(bump(5e-7), PRESSURE)
     with pytest.raises(ValueError, match=r'an error of 0.2 W/m\^2'):
-        check_single_peak(bump(2e-6), PRESSURE, LATENT)
+        check_single_peak(bump(2e-6), PRESSURE)
 
 
 def test_a_single_peak_passes():
     """A law with a sharp and one with a broad peak are accepted."""
     check_single_peak(
-        power_law(np.array([1.0, 60.0]), np.array([1.0, 2.0])), PRESSURE, LATENT * 1e6
+        power_law(np.array([1.0, 60.0]), np.array([1.0, 2.0]), scale=1e12), PRESSURE
     )
 
 

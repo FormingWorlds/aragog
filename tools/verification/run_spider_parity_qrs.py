@@ -304,7 +304,8 @@ def run_aragog(tag, R_surf, R_core, g_surf, t_end_yr,
         radionuclides=False, tidal=False, tidal_array=[0.0],
         eddy_diffusivity_thermal=1.0, eddy_diffusivity_chemical=1.0,
         kappah_floor=0.0, convective_threshold=0.0,
-        mlt_switch_width=0.0)  # SPIDER's hard switch
+        mlt_switch_width=0.0,  # SPIDER's hard switch
+        separation_heat='interval')  # SPIDER's heat of the moving melt
 
     S0 = np.full(N, S_INIT)
     sigma = 5.670374419e-8

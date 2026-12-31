@@ -89,7 +89,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(
     profile; in its melt profile the 2 entries that follow F_cmb take kappa_h of the CMB node
     itself (inner_boundary_condition = 1) and are asserted apart. The 4 arrays with the
     separation flux of a mush come from `updated_commit`, which takes this flux from the melt
-    fractions of the 2 cells at a face. The JAX solve, here and in
+    fractions of the 2 cells at a face and gives the melt the heat of the whole interval. The JAX solve, here and in
     the reference, runs on the JAX RHS with the analytic Jacobian (option Z).
     The stored trajectories use CVODE's native Newton settings for both solves."""
     counts_off = _measure_numpy_rhs_counts(SolidRheologyParams(enabled=False))
@@ -133,9 +133,10 @@ def test_rheology_off_preserves_main_rhs_and_solve(
         importlib.resources.files('aragog').joinpath('cfg/abe_solid.toml')
     ) as p:
         raw_params = Parameters.from_file(p)
-    # uniform mesh: the committed reference arrays were made on it
+    # the committed reference arrays have a uniform mesh and the heat of the whole interval
     raw_params = replace(
         raw_params,
+        energy=replace(raw_params.energy, separation_heat='interval'),
         mesh=replace(raw_params.mesh, cmb_cell_thickness=0.0, surface_cell_thickness=0.0),
     )
 
@@ -196,6 +197,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(
             kappah_floor=float(params.energy.kappah_floor),
             phase_smoothing=params.energy.phase_smoothing,
             separation_viscosity=params.phase_mixed.separation_viscosity,
+            separation_heat=params.energy.separation_heat,
             mlt_switch_width=0.0,
         )
         r_cmb = float(mesh_jax.radii_basic[0])

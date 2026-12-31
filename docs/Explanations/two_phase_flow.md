@@ -84,7 +84,7 @@ The mobility factor $F(\zeta)$ (the permeability $K(\zeta)$ divided by the poros
 - **Blake-Kozeny-Carman** at low $\zeta$: melt as a percolating fluid through a near-rigid solid matrix.
 
 The two regime boundaries, $\zeta_1 = 0.0769452$ and $\zeta_2 = 0.771462$, are the porosities at which Aragog switches between adjacent permeability laws, placed at their crossings: Blake-Kozeny-Carman with Rumpf-Gupte at $\zeta_1$, Rumpf-Gupte with Stokes settling at $\zeta_2$ (Bower et al. (2018)[^cite-bower2018] §2.1, Eqs. 13a to 13c). For the coded forms, $\zeta_2$ is the exact crossing and $\zeta_1$ sits $1.7 \times 10^{-5}$ below it in porosity (0.02 percent; exact value 0.0769618), far inside the blend width of 0.02. The boundaries follow from the functional forms of the three laws.
-The three-regime $\zeta_\mathrm{grav}(\phi)$ formulation that Aragog and SPIDER use is consolidated in Abe (1995)[^cite-abe1995] and reviewed in Bower et al. (2018) §2.1 Eqs. 13a-c, where the general regime transitions are density-ratio-dependent: $\rho_\mathrm{liq}/(11.993\,\rho_\mathrm{sol} + \rho_\mathrm{liq})$ for BKC-to-RG and $\rho_\mathrm{liq}/(0.29624\,\rho_\mathrm{sol} + \rho_\mathrm{liq})$ for RG-to-Stokes.
+The three-regime formulation that Aragog and SPIDER use is consolidated in Abe (1995)[^cite-abe1995] and reviewed in Bower et al. (2018) §2.1 Eqs. 13a-c, where the general regime transitions are density-ratio-dependent: $\rho_\mathrm{liq}/(11.993\,\rho_\mathrm{sol} + \rho_\mathrm{liq})$ for BKC-to-RG and $\rho_\mathrm{liq}/(0.29624\,\rho_\mathrm{sol} + \rho_\mathrm{liq})$ for RG-to-Stokes.
 Aragog hard-codes fixed porosity thresholds, $\zeta_1 = 0.0769452$ (BKC to RG) and $\zeta_2 = 0.771462$ (RG to Stokes), close to the equal-density-ratio limits of these expressions (0.0769645 and 0.7714621), and blends through them with a tanh switch rather than recomputing per radial node.
 `separation_buoyancy` sets the buoyancy that drives the separation.
 The default, `"mixture"`, takes it against the mixture as McKenzie (1984)[^cite-mckenzie1984] Eq. 3.7 does, $w_0 = (k_\phi/\mu)\,((1-\phi)/\phi)\,(\rho_\mathrm{sol} - \rho_\mathrm{liq})\,g$ with $\phi$ the porosity, which puts a factor $1-\zeta$ on the Blake-Kozeny-Carman and Rumpf-Gupte terms of $F$.
@@ -97,12 +97,12 @@ The resulting mobility-vs-porosity curve (Figure 1 of [Heat transport](heat_tran
 The corresponding heat flux is
 
 $$
-F_\mathrm{grav} = j_\mathrm{grav}\,L(P),
+F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion.
+with $L_\mathrm{m}$ the heat of the phase change alone ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
 
-At a face between 2 cells, $j_\mathrm{grav}$ is the smallest or the largest value of this law between the melt fractions of the 2 cells, so a cell gives away only a phase that it holds. [Settling of crystals](separation_flux.md) explains this rule, its limits, and why Aragog lets crystals sink.
+At a face the solver takes the smallest or largest value of $F_\mathrm{grav}$ between the two melt fractions. The mass flux $j_\mathrm{grav}$ can reach its extremum at a different melt fraction. [Settling of crystals](separation_flux.md) explains the rule and its limits.
 
 ### Chemical mixing of melt fraction
 

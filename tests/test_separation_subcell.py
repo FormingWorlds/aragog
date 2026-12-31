@@ -18,7 +18,14 @@ from hypothesis.extra.numpy import arrays
 from scipy.integrate import solve_ivp
 
 from aragog.rheology import SolidRheologyParams
-from aragog.separation import CLEAR, check_no_missing_phase, face_flux, face_melt_fractions
+from aragog.separation import (
+    CLEAR,
+    check_no_missing_phase,
+    face_flux,
+    face_melt_fractions,
+    heat_of_moving_melt,
+    peak_melt_fraction,
+)
 from aragog.solver.entropy_solver import SECS_PER_YEAR, EntropySolver
 from tests.conftest import assert_figure_legend_below, entropy_eos_jax, needs_eos
 from tests.test_mixing_face_flux_smoke import _profile, _solver
@@ -563,20 +570,22 @@ def test_both_paths_take_the_same_flux_and_its_exact_slopes(melt_viscosity, drag
 
     s, entropy = _front_solver(rheology, melt_viscosity, drag)
 
-    def mass_flux(y):
+    def separation_flux(y):
         s.dSdt(0.0, y)
-        return s.state._mass_flux.copy()
+        return s.state.jgrav_heat.copy()
 
     args = entropy_eos_jax(), PhaseParams.from_parameters(s.parameters)
     args = *args, MeshArrays.from_numpy_mesh(s.evaluator.mesh), np.zeros(s._n_stag)
-    on_jax = jax.jit(lambda y: compute_fluxes(y, 0.0, *args).mass_flux)
-    flux = mass_flux(entropy)
+    on_jax = jax.jit(lambda y: compute_fluxes(y, 0.0, *args).jgrav_heat)
+    flux = separation_flux(entropy)
     size = np.abs(flux).max()
     np.testing.assert_allclose(on_jax(entropy), flux, rtol=0, atol=1e-10 * size)
     assert s.state.phase_staggered.melt_fraction()[10] == 1.0 and flux[10] > 1e-4 * size
     slopes = np.asarray(jax.jit(jax.jacrev(on_jax))(entropy))
     steps = 1e-3 * np.eye(entropy.size)
-    central = [(mass_flux(entropy + d) - mass_flux(entropy - d)) / 2e-3 for d in steps]
+    central = [
+        (separation_flux(entropy + d) - separation_flux(entropy - d)) / 2e-3 for d in steps
+    ]
     np.testing.assert_allclose(slopes, np.transpose(central), atol=1e-4 * np.abs(slopes).max())
     face, cell = np.nonzero(slopes)
     assert np.all((cell >= face - 2) & (cell <= face + 1))
@@ -695,7 +704,7 @@ def test_no_flux_goes_against_gravity_next_to_a_neutral_pressure():
     solid, liquid = (
         eos._lookup_at_phase_boundary('density', pressure, phase) for phase in ('solid', 'melt')
     )
-    contrast, flux = (solid - liquid)[1:-1], s.state._mass_flux[1:-1]
+    contrast, flux = (solid - liquid)[1:-1], s.state.jgrav_heat[1:-1]
     assert contrast.min() < 0.0 < contrast.max()
     assert np.all(flux * contrast >= 0.0) and np.any(flux > 0.0)
 
@@ -712,6 +721,7 @@ def test_a_jax_factory_with_other_face_values_is_refused():
         convective_threshold=PhaseParams().convective_threshold,
         mlt_switch_width=PhaseParams().mlt_switch_width,
         separation_subcell=True,
+        separation_heat='phase',
     )
     walls = SimpleNamespace(inner_boundary_condition=1)
     mush = SimpleNamespace(melt_viscosity='constant')
@@ -727,6 +737,7 @@ def test_a_jax_factory_with_other_face_values_is_refused():
             _convective_threshold=energy.convective_threshold,
             _cmb_from_node_1=False,
             _separation_subcell=False,
+            _separation_heat='phase',
             phase_basic=SimpleNamespace(_melt_viscosity='constant'),
         ),
         1,
@@ -741,20 +752,20 @@ def test_a_jax_factory_with_other_face_values_is_refused():
 @pytest.mark.physics_invariant
 def test_the_heat_and_the_melt_stay_in_the_column():
     """With this flux alone, the sum of m T dS/dt over the cells is the heat through the walls,
-    and the melt that the faces move sums to 0, to round-off of the largest term. The check of an
+    and the heat that the faces move sums to 0, to round-off of the largest term. The check of an
     output state takes the melt fractions at the faces, so it accepts the crystals that the clear
     cell over the front gives away; the cell means would refuse them."""
     s, entropy = _front_solver(conduction=False, convection=False)
     rate = np.ravel(s.dSdt(0.0, entropy)) / SECS_PER_YEAR
-    check_no_missing_phase(s.state._mass_flux, *s.state._phi_sep_faces)
+    check_no_missing_phase(s.state.jgrav_heat, *s.state._phi_sep_faces)
     melt = np.ravel(s.state.phase_staggered.melt_fraction())
     with pytest.raises(RuntimeError, match='basic node 10 .* 1 above'):
-        check_no_missing_phase(s.state._mass_flux, melt[:-1], melt[1:])
+        check_no_missing_phase(s.state.jgrav_heat, melt[:-1], melt[1:])
     heat = rate * np.ravel(s.state.capacitance_staggered()) * s._volume_flat
     area = 4.0 * np.pi * s._r_basic_flat**2
     walls = np.ravel(s.state.heat_flux) * area
     assert heat.sum() == pytest.approx(walls[0] - walls[-1], abs=1e-12 * np.abs(heat).max())
-    moved = np.diff(s.state._mass_flux * area)
+    moved = np.diff(s.state.jgrav_heat * area)
     assert abs(moved.sum()) <= 1e-12 * np.abs(moved).max() and np.abs(moved).max() > 0.0
 
 
@@ -775,12 +786,51 @@ def test_without_the_setting_the_faces_take_the_cell_means():
         s.dSdt(0.0, entropy)
     melt = np.ravel(off.state.phase_staggered.melt_fraction())
     np.testing.assert_array_equal(off.state._phi_sep_faces, (melt[:-1], melt[1:]))
-    size = np.abs(off.state._mass_flux).max()
-    assert np.abs(on.state._mass_flux - off.state._mass_flux).max() > 1e-3 * size
+    size = np.abs(off.state.jgrav_heat).max()
+    assert np.abs(on.state.jgrav_heat - off.state.jgrav_heat).max() > 1e-3 * size
     for s in (on, off):
         args = (
             PhaseParams.from_parameters(s.parameters),
             MeshArrays.from_numpy_mesh(s.evaluator.mesh),
         )
-        flux = compute_fluxes(entropy, 0.0, entropy_eos_jax(), *args, 0.0 * entropy).mass_flux
-        np.testing.assert_allclose(flux, s.state._mass_flux, rtol=0, atol=1e-10 * size)
+        flux = compute_fluxes(entropy, 0.0, entropy_eos_jax(), *args, 0.0 * entropy).jgrav_heat
+        np.testing.assert_allclose(flux, s.state.jgrav_heat, rtol=0, atol=1e-10 * size)
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_heat_belongs_to_the_melt_fraction_at_the_front():
+    """The crystals that leave the clear melt carry the heat at the melt fraction at the height of
+    the front, not at a cell mean: on the face over the front the heat flux over the mass flux
+    gives that melt fraction back to 1e-9. Both paths give the same heat flux to 1e-10 of the
+    largest one."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
+
+    s, entropy = _front_solver(conduction=False, convection=False)
+    s.dSdt(0.0, entropy)
+    cells, law = np.ravel(s.state.phase_staggered.melt_fraction()), s.state.separation_law()
+    boundaries = s.state._phase_boundaries_at
+    faces, places = face_melt_fractions(
+        cells, entropy, lambda place: boundaries(place)[1:], s._r_basic_flat
+    )
+    mass = face_flux(law, *faces, peak_melt_fraction(law, cells.size - 1), *places)
+    heat = s.state.jgrav_heat[1:-1]
+    pressure = np.ravel(s.state.phase_basic.pressure)[1:-1]
+    first, last = heat_of_moving_melt(s.state.phase_basic._eos, pressure, 'phase')
+    moves = mass != 0.0
+    melt = np.full(mass.size, np.nan)
+    melt[moves] = ((heat[moves] / mass[moves] - first[moves]) / (last - first)[moves]).round(12)
+    below, above = s.state._phi_sep_faces
+    off = [np.abs(melt - x) for x in (below, above, s.state._separation_peak)]
+    assert np.all(np.min(off, axis=0)[moves] < 1e-3)
+    assert melt[9] == pytest.approx(above[9], abs=1e-9)
+    assert np.abs(cells[9:11] - melt[9]).min() > 1e-3
+    args = (
+        PhaseParams.from_parameters(s.parameters),
+        MeshArrays.from_numpy_mesh(s.evaluator.mesh),
+    )
+    fluxes = compute_fluxes(entropy, 0.0, entropy_eos_jax(), *args, 0.0 * entropy)
+    on_jax = np.asarray(fluxes.heat_flux)[1:-1]
+    np.testing.assert_allclose(on_jax, heat, rtol=0, atol=1e-10 * np.abs(heat).max())
