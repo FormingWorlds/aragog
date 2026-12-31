@@ -191,6 +191,35 @@ def eos():
 @pytest.mark.smoke
 @needs_eos
 class TestOpenFluxNumpy:
+    @pytest.mark.physics_invariant
+    @pytest.mark.parametrize('flux, refused', [(20.0, False), (5000.0, True)])
+    @pytest.mark.parametrize('offset', [-37.0, -1.0])
+    def test_new_lid_heat_on_a_restored_profile(self, eos, offset, flux, refused):
+        """At either ground temperature the smaller flux admits a profile and the larger does not."""
+        from aragog import lid_balance
+
+        solidus = _open_solver(eos)._lid_T_sol
+        ground = solidus + offset
+        s = _open_solver(eos, G=0.0, F_atm=flux, T_s=ground, delta_on=0.05)
+        s.set_initial_entropy(s._lid_S_sol + 3.0)
+        start = s._S0.copy()
+        side, seed = s._lid_side, s._lid_seed
+        if refused:
+            with pytest.raises(ValueError, match='Start from an earlier row') as error:
+                s.check_new_lid_heat()
+            assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
+            text = str(error.value)
+            assert f'Ground {ground:.2f} K' in text and f'solidus {solidus:.2f} K' in text
+            assert (
+                f'ground minus solidus {offset:+.2f} K' in text
+                and 'misses the stored heat' in text
+            )
+            assert f'Heat limit {abs(start[-1]) * lid_balance.HEAT_RTOL:.6g} J/m²' in text
+        else:
+            s.check_new_lid_heat()
+        assert (s._lid_side, s._lid_seed) == (side, seed)
+        np.testing.assert_array_equal(s._S0, start)
+
     def test_the_held_lid_takes_the_surface_temperature(self, eos):
         """The lid surface sits at ``surface_temperature`` and its loss is the conduction to it."""
         s = _open_solver(eos)
