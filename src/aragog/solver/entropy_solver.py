@@ -8281,8 +8281,8 @@ class EntropySolver:
         cp_basic_diag = self.state.cp_basic_diag.copy()
         rho_basic_diag = self.state.rho_basic_diag.copy()
         if self._core_bc == 'core_module':
-            # Node 0 carries the applied closure: conduction across the thinner of the half
-            # cell and the boundary layer.
+            # Node 0 carries the applied closure: the boundary-layer law for a hot core under a
+            # buoyant layer, else conduction across the half cell.
             jcond_b[0], jconv_b[0], jgrav_b[0], jmix_b[0] = heat_flux[0], 0.0, 0.0, 0.0
         n_mix, f_mix, f_jmix = stable_face_mixing(dSdr_b, jconv_b, jcond_b, jmix_b)
         if not self._stable_line_logged:  # once per solve, not per get_state()

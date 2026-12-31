@@ -204,7 +204,7 @@ class CoreEntropyBudget:
 
         The cooling rate follows from the energy budget for the given heat
         flow, the three cooling-proportional sources scale with it, and
-        conduction subtracts. Positive margin sustains a dynamo. A stratified
+        conduction subtracts. A dynamo needs a positive margin. A stratified
         core needs its shell temperatures ``t_shell``: the convecting core and the shell
         each add their sources and sinks, all delivered at the temperature of the top shell
         cell (Greenwood et al. 2021, eq. 4).

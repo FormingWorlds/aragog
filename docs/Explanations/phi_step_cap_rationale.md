@@ -1,6 +1,6 @@
 # Why `phi_step_cap` is a SUNDIALS root function
 
-The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered. It also explains `phase_boundary_cap`, which limits the single steps inside a call close to melting and solidification.
+The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$ and in the melt fraction of each cell. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered. It also explains `phase_boundary_cap`, which limits the single steps inside a call close to melting and solidification.
 
 ## The problem
 
@@ -49,15 +49,15 @@ A cap on $\Delta\Phi_\mathrm{global}$ (mass) tracks the energy budget; a cap on 
 
 ## Why gating before registration
 
-A pure-mantle (fully solid or fully molten) profile cannot fire the cap at all in the current step (the path through the mushy zone is far away). Registering the rootfn anyway means CVODE evaluates $g$ at every internal step, paying the cost (one $\Phi_\mathrm{global}$ evaluation per step) for nothing.
+A mantle that is molten and far above its liquidus does not change its melt fraction in a short call. Registering the rootfn anyway means CVODE evaluates $g$ at every internal step, paying the cost (one $\Phi_\mathrm{global}$ evaluation per step) for nothing.
 
-`EntropySolver.solve()` checks `near_liq` / `near_sol` / `in_mushy` before deciding to register the rootfn. If the profile is nowhere near the transition, the rootfn is not registered for this call; the solver runs at full speed. The gating uses the same phase-evaluator threshold logic as the flux assembly, so it is consistent with the rest of the runtime.
+`EntropySolver.solve()` registers the root function when a cell is near the liquidus or the solidus, in the mush, or below its solidus. Only a mantle that is molten everywhere and far from the liquidus goes without it, and the solver then runs at full speed. A solid mantle gets the root function because it can melt again. The gradient core does not support the caps. The check compares the cell entropies with the solidus and the liquidus of the tables; near means within `phase_boundary_entropy_margin`, as for `phase_boundary_cap`.
 
 ## Scipy-fallback equivalence
 
 The two scipy paths (`Radau` / `BDF`) do not have CVODE's native rootfn API but they have `solve_ivp` events. Aragog registers the same $g(t, y)$ as a `scipy.integrate.solve_ivp` event with `terminal = True` and `direction = -1`. The behaviour is equivalent up to integrator class.
 
-Both paths are tested in the verification suite; bit-parity is not enforced (the integrators are not bit-equivalent in general) but the cap-fire time agrees to within `atol`.
+The tests run both paths and check the root function on given states. They do not compare the times at which the cap fires.
 
 ## Failure modes the cap does *not* fix
 
@@ -110,7 +110,7 @@ As a worked example of `_rate_phase_boundary_max_step` (`src/aragog/solver/entro
 The controller enforces four bounds and regime transitions:
 
 - In a partially molten or super-solidus mantle ($\max_i(S_i - S_{\mathrm{sol},i}) > 0$), the segment upper bound is $t_{\max} = 100.0\ \mathrm{yr}$ and the lower bound is $t_{\min} = 1.0\ \mathrm{yr}$, with CVODE using the caller's `rtol` and `atol`.
-- In a fully sub-solidus mantle ($\max_i(S_i - S_{\mathrm{sol},i}) \le 0$), the upper bound relaxes to $t_{\max} = \infty$ (`np.inf`). A cooling cell has no phase boundary ahead; a heating cell still has the solidus ahead, and the sub-items below say how it sets the step.
+- In a fully sub-solidus mantle ($\max_i(S_i - S_{\mathrm{sol},i}) \le 0$, where the bottom cell also counts with the solidus at the CMB pressure), the upper bound relaxes to $t_{\max} = \infty$ (`np.inf`). A cooling cell has no phase boundary ahead; a heating cell still has the solidus ahead, and the sub-items below say how it sets the step.
     - A cell within $\delta$ of the solidus that heats ($\dot{S}_i > 0$) still has the solidus ahead. Its time to the solidus $t_{c,i}$ uses a distance of at least $0.5\,\delta$ and a rate of at least the rate floor.
     - The cell with the smallest $t_{c,i}$ sets `max_step` to $0.1\,t_{c,i}$, at least $1\ \mathrm{yr}$.
     - The progress root ends the segment at the latest once the heating cell has moved $0.5\,\delta$.

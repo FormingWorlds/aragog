@@ -8,7 +8,7 @@ For when and why to opt into the JAX path, see [CVODE and JAX-derived Jacobians]
 
 | Submodule | Role |
 |-----------|------|
-| [`aragog.jax.eos`](#aragogjaxeos) | `EntropyEOS_JAX`, the JAX-traceable P-S table loader, and `PhaseState`, the per-cell phase cache. Mirrors the public surface of `aragog.eos.EntropyEOS`. |
+| [`aragog.jax.eos`](#aragogjaxeos) | `EntropyEOS_JAX`, the JAX-traceable P-S table loader, and `PhaseState`, the per-cell phase cache. It holds the lookups of `aragog.eos.EntropyEOS` that the solver needs. |
 | [`aragog.jax.phase`](#aragogjaxphase) | `PhaseParams`, `MeshArrays`, `PhaseProperties`, `FluxOutput`, `compute_fluxes`, `compute_mlt`, `evaluate_phase`. SPIDER-parity two-stage blend, mixing-length convection, and pure-functional flux assembly. |
 | [`aragog.jax.solver`](#aragogjaxsolver) | `BoundaryParams`, `SolveResult` and the rates that JAX differentiates. CVODE uses both the rates and their Jacobian. |
 | [`aragog.jax.nondim`](#aragogjaxnondim) | `NonDimScales`. Reference scales used to non-dimensionalise state and time before passing them to the integrator. |
@@ -27,7 +27,7 @@ The interpolation is linear between the table nodes, so its derivative in entrop
 
 ## `aragog.jax.phase`
 
-Phase-aware property evaluation and flux assembly. `evaluate_phase` performs the SPIDER two-stage tanh blend at one cell; `compute_fluxes` is the pure-functional RHS that returns heat flux at basic nodes, internal heating at staggered nodes, eddy diffusivity, and capacitance.
+Phase-aware property evaluation and flux assembly. `evaluate_phase` performs the SPIDER two-stage tanh blend at one cell; `compute_fluxes` is a pure function that returns the heat flux, mass flux and eddy diffusivity at the basic nodes and the internal heating at the staggered nodes; `aragog.jax.solver` forms the right-hand side from them.
 
 ::: aragog.jax.phase
     options:

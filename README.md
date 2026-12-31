@@ -21,12 +21,12 @@ Aragog is part of the [PROTEUS](https://proteus-framework.org/PROTEUS) coupled a
 
 ## Features
 
-- **Entropy-form, two-phase interior dynamics solver.** Specific entropy $S(r,t)$ at staggered nodes is the only state variable; $T$, $\rho$, $\phi$, $c_p$, $\alpha$, $(\partial T/\partial P)_S$ are read from PALEOS or SPIDER-format pressure-entropy tables. Lever-rule blending and gravitational separation enter the energy budget continuously across the solidus and liquidus.
+- **Entropy-form, two-phase interior dynamics solver.** Specific entropy $S(r,t)$ at staggered nodes is the main state variable (the core boundary and the surface lid can add further ones, and `core_bc = "gradient"` integrates the entropy gradient instead); $T$, $\rho$, $c_p$, $(\partial T/\partial P)_S$ and the entropies of the solidus and the liquidus are read from PALEOS or SPIDER-format pressure-entropy tables, and $\phi$ and $\alpha$ follow from them. Lever-rule blending and gravitational separation enter the energy budget continuously across the solidus and liquidus.
 - **Mixing-length theory with smooth viscous-to-inviscid blend.** Convective eddy diffusivity $\kappa_h$ is built per cell from the local entropy gradient, gravity, density, viscosity, and a mixing length $l(r)$, with a tanh blend at $\mathrm{Re}_\mathrm{crit} = 9/8$. Captures both the laminar and turbulent regimes inside one closure.
 - **Time integration.** The entropy solver uses SUNDIALS CVODE via `sundials4py` by default. It uses an analytic Jacobian when `use_jax_jacobian = true` and a compatible JAX factory is registered. If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise.
 - **SPIDER bit-parity boundary conditions.** Default `core_bc = "energy_balance"` evolves $dS/dr|_\mathrm{cmb}$ as an extra ODE state, mirroring SPIDER's `bc.c:76-131`. Four other modes are available: `quasi_steady`, `gradient` and `bower2018` for parity testing and quick exploration, and `core_module`, which evolves the core with inner-core growth.
-- **Per-call mass-weighted $\Delta\Phi$ cap.** SUNDIALS root function returns at the exact step where the global melt-fraction change first reaches the configured limit; required at the rheological transition where any rate estimate from $t = 0$ overshoots within the call window and stalls the adaptive $dt$.
-- **Coupling to Zalmoxis.** External P-T tables, mesh, and per-node gravity profiles read from the structure solver are accepted via `eos_method = 2` and `mass_coordinates = true`, so the interior dynamics solve and the structure solve share a single self-consistent mantle.
+- **Per-call melt-fraction cap.** An optional SUNDIALS root function ends the call where the change of the global melt fraction, or of the melt fraction of one cell, first reaches the configured limit. It is off by default and serves to study a call that oversteps the rheological transition.
+- **Coupling to Zalmoxis.** The mesh, the density and the per-node gravity profile of the structure solver are accepted via `eos_method = 2` and `mass_coordinates = true`, and the P-S tables come from `eos_dir`, so the interior dynamics solve and the structure solve share a single self-consistent mantle.
 - **Configurable radiogenic and tidal heating.** Six radionuclides ($^{40}\mathrm{K}$, $^{232}\mathrm{Th}$, $^{235}\mathrm{U}$, $^{238}\mathrm{U}$ for present-day heating; $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ for early-Solar-System studies) plus a per-staggered-node tidal-heating array.
 
 ## Quick start
@@ -87,14 +87,14 @@ print(f"T_magma: {out.T_magma:.0f} K, T_core: {out.T_core:.0f} K, Phi: {out.Phi_
 
 ```sh
 pytest -m unit                           # ~2 min on a workstation
-pytest -m "unit or smoke or slow"        # full nightly suite, 10 min wall + EOS-table data
+pytest -m "unit or smoke or integration or slow"   # the nightly selection: hours in one process, needs the EOS tables
 ```
 
-Coverage is enforced at 90% by `[tool.coverage.report]` in `pyproject.toml`. Both push CI (unit tier) and the nightly (full suite) upload to Codecov under separate flags so the dashboard distinguishes the two cadences.
+Coverage is enforced at 90% by `[tool.coverage.report]` in `pyproject.toml`. The nightly uploads the coverage to Codecov; the push CI uploads only the test results.
 
 ## PROTEUS integration
 
-When PROTEUS drives Aragog, the configuration lives in PROTEUS's TOML schema, not in `input/abe_mixed.cfg`. The PROTEUS-side attrs class is `proteus.config._interior.Aragog`; the wrapper at `src/proteus/interior_energetics/aragog.py` translates PROTEUS settings into Aragog `Parameters` and registers the JAX CVODE factory.
+When PROTEUS drives Aragog, the configuration lives in PROTEUS's TOML schema, not in `src/aragog/cfg/abe_mixed.cfg`. The PROTEUS-side attrs class is `proteus.config._interior.Aragog`; the wrapper at `src/proteus/interior_energetics/aragog.py` translates PROTEUS settings into Aragog `Parameters` and, with `backend = "jax"`, registers the JAX CVODE factory.
 
 Recommended PROTEUS-side knobs (in priority order):
 
@@ -102,7 +102,7 @@ Recommended PROTEUS-side knobs (in priority order):
 2. `interior_energetics.aragog.core_bc = "energy_balance"` (default).
 3. `interior_energetics.aragog.backend = "jax"` (default; the wrapper translates to `use_jax_jacobian = true`).
 4. `interior_energetics.aragog.solver_method = "cvode"` (default).
-5. `interior_energetics.aragog.phi_step_cap = 0.05` for typical evolution; leave at 0.0 unless mushy-zone melt-fraction oscillations show up early.
+5. `interior_energetics.aragog.phi_step_cap`: leave the key out (no cap) for a production run; a positive value such as 0.05 is a debugging control.
 
 Full theory and the prioritised-settings table live in [`docs/Explanations/`](https://proteus-framework.org/aragog/Explanations/).
 
