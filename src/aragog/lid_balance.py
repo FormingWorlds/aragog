@@ -7,7 +7,13 @@ from typing import NamedTuple
 import numpy as np
 from scipy.optimize import brentq
 
-from aragog.surface_lid import LID_DELTA_FLOOR, LID_EXIST_WIDTH, LID_WEIGHT_FLOOR
+from aragog.surface_lid import (
+    LID_DELTA_FLOOR,
+    LID_DT_MIN,
+    LID_EXIST_WIDTH,
+    LID_MEAN_RATIO_MAX,
+    LID_WEIGHT_FLOOR,
+)
 
 _N = 2.0 / (np.log(10.0) * LID_EXIST_WIDTH)
 _EPS = 64.0 * np.finfo(float).eps
@@ -374,13 +380,36 @@ def heat_fault(profile, stored, clipped, w, xp=np):
     return xp.where(holds, 0.0, xp.where(remnant, -miss, miss))
 
 
+def _closing_loss(ev):
+    """Sentence on the loss that closes the surface too fast for a profile, or no text.
+
+    A lid at rest below open melt is colder than its base by half the least drop on average. The
+    warmest profile of a closed lid is colder by ``1 - LID_MEAN_RATIO_MAX`` of its drop, which
+    limits the drop to 50 K and the loss at the base temperature to 50 K (G + F').
+    """
+    if ev.surf.clipped <= 0 or ev.surface.side < 0:
+        return ''
+    law = ev.law
+    loss = law.flux + law.slope * law.offset
+    drop = 0.5 * LID_DT_MIN / (1.0 - LID_MEAN_RATIO_MAX)
+    largest = drop * (law.skin + law.slope)
+    if not loss > largest:
+        return ''
+    return (
+        f'. The surface would lose {loss:.5g} W/m² at the base temperature. Where the cover '
+        f'jumps to closed, the largest loss is {largest:.5g} W/m²: {drop:.3g} K times the sum of '
+        f'the skin {law.skin:.5g} and the slope {law.slope:.5g} W/m²/K'
+    )
+
+
 def check_heat(ev, hv):
     """Reject an accepted state whose lid profile does not hold the stored heat.
 
     Parameters
     ----------
     ev : object
-        Lid evaluation with the thickness [m], the heat [J/m²], the profile and the surface.
+        Lid evaluation with the thickness [m], the heat [J/m²], the profile, the surface and its
+        law.
     hv : LidEnthalpy
         Heat of the lid material.
 
@@ -406,7 +435,7 @@ def check_heat(ev, hv):
         raise (PartialLidError if partial else LidFluxError)(
             f'The lid profile misses the stored heat {ev.E:.9g} J/m² by {fault:.6g} J/m²: '
             f'thickness {ev.delta:.9g} m, base {ev.T_b:.9g} K, cover {ev.surface.w:.9g}, '
-            f'shape {ev.surf.s:.9g}'
+            f'shape {ev.surf.s:.9g}{_closing_loss(ev)}'
         )
     return -fault
 

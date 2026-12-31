@@ -412,6 +412,7 @@ class _LidEval:
     H_f: float
     rho: float
     surface: _balance.Balance | None = None
+    law: _balance.SurfaceLaw | None = None
 
 
 def _validate_eos_radius_range(mesh_params) -> None:
@@ -4718,7 +4719,7 @@ class EntropySolver:
             F_b, front, dh_melt = max(q_conv, F_in, 0.0), 1.0, 0.0
         floor, k, T_b = _lid.LID_DELTA_FLOOR, self._lid_k, base['T_b']
         part = self._lid_open_part()
-        surface = None
+        surface = law = None
         if part is not None:
             _, slope, skin, _ = part
             node = float(np.ravel(self.state.phase_basic.temperature())[-1])
@@ -4793,6 +4794,7 @@ class EntropySolver:
             V_fluid=float(self._volume_flat[-1]) - self._lid_area * delta,
             rates=rates,
             surface=surface,
+            law=law,
             surf=surf,
             F_b=F_b if supply is None else rates.F_base,
             m_lid=delta * self._lid_hv.profile_density(surf.s, surf.profile_top, base['T_b']),

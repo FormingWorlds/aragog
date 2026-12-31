@@ -352,19 +352,21 @@ def test_a_closing_surface_needs_a_drop_below_50_kelvin(slope):
 def test_error_names_the_loss_that_closes_the_surface_too_fast(slope, limit):
     """A lid at rest whose cover jumps to closed under a loss above 50 K times the skin and the
     slope: the error gives this loss at the base temperature and the limit. A lid that is too warm
-    under a small loss, and a cold one under a large loss, get no such sentence."""
+    under a small loss, a cold lid, and one on the open side get no such sentence."""
     from aragog.lid_balance import LidFluxError, check_heat
 
     depth, skin, offset = 0.01, 200.0, 30.0
     rest = HV.profile_heat(0.0, BASE - sl.LID_DT_MIN, BASE)
 
-    def error(drop, heat):
+    def error(drop, heat, clipped=1, side=1):
         """Message for a closed lid with this drop [K] and heat [J/m³]."""
         # the flux of the law belongs to a reference 30 K colder than the base
         law = SurfaceLaw(
             drop * (skin + slope) - slope * offset, slope, skin, offset, 100.0, 0.0, 1.0, 400.0
         )
         surf, out = held_surface(law, depth, depth * heat, BASE, K, HV, 1)
+        assert surf.clipped == 1
+        surf, out = replace(surf, clipped=clipped), out._replace(side=side)
         ev = SimpleNamespace(
             delta=depth, E=depth * heat, T_b=BASE, surf=surf, surface=out, law=law
         )
@@ -377,7 +379,28 @@ def test_error_names_the_loss_that_closes_the_surface_too_fast(slope, limit):
     assert f'would lose {loss:.5g} W/m² at the base temperature' in text
     assert f'the largest loss is {limit} W/m²' in text
     assert 'at the base temperature' not in error(40.0, 0.1 * rest)
-    assert 'at the base temperature' not in error(60.0, 200.0 * rest)
+    assert 'at the base temperature' not in error(60.0, rest, clipped=-1)
+    assert 'at the base temperature' not in error(60.0, rest, side=-1)
+
+
+@needs_eos
+def test_solver_hands_the_line_of_its_atmosphere_to_the_check():
+    """The error for a refused lid of the solver names the loss of its own line at the lid base,
+    and the limit from its own skin and slope."""
+    from aragog.lid_balance import LidFluxError, check_heat
+    from tests import test_lid_balance as balance
+
+    flux = 60000.0
+    s, y = _bare_melt(balance.column.__wrapped__(), flux)
+    ev = s._lid_last
+    assert ev.law[:3] == pytest.approx((flux, ev.law.slope, 200.0), rel=1e-12)
+    loss = flux + ev.law.slope * (ev.T_b - s._lid_held_surface())
+    assert loss > 1.2 * flux
+    closed = replace(ev, surf=replace(ev.surf, clipped=1), surface=ev.surface._replace(side=1))
+    with pytest.raises(LidFluxError, match='misses the stored heat') as caught:
+        check_heat(replace(closed, E=0.5 * ev.E), s._lid_hv)
+    assert f'lose {loss:.5g} W/m² at the base' in str(caught.value)
+    assert f'the largest loss is {50.0 * (200.0 + ev.law.slope):.5g} W/m²' in str(caught.value)
 
 
 @pytest.mark.physics_invariant
