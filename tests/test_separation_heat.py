@@ -609,7 +609,6 @@ def test_the_numpy_search_takes_the_mass_flux_for_the_interval_heat(monkeypatch,
         return peak_melt_fraction(law, n_faces)
 
     monkeypatch.setattr('aragog.solver.entropy_state.peak_melt_fraction', search)
-    solver.state._separation_peak = None
     solver.dSdt(0.0, _profile(solver, np.linspace(0.35, 0.95, solver._n_stag)))
     mass, _ = _laws(solver, rheology)
     x = np.linspace(0.1, 0.9, 9)[:, None] * np.ones(solver._n_stag - 1)
@@ -621,42 +620,32 @@ def test_the_numpy_search_takes_the_mass_flux_for_the_interval_heat(monkeypatch,
     np.testing.assert_array_equal(solver.state.jgrav_heat[1:-1], flux * heat)
 
 
-@pytest.mark.parametrize('rheology', [False, True])
-def test_direct_flux_uses_the_current_heat_peak(rheology):
-    """The direct flux must ignore a peak or a viscosity table for another heat law."""
+@pytest.mark.parametrize(
+    'enabled, peak_heat, peak_enabled',
+    [
+        (False, 'interval', False),
+        (True, 'interval', True),
+        (True, 'phase', False),
+        (False, 'phase', True),
+    ],
+)
+def test_direct_flux_uses_the_peak_of_the_current_law(enabled, peak_heat, peak_enabled):
+    """The direct flux must ignore a peak or a viscosity table that was found for the other heat
+    law, or with the solid rheology on where it is off now, or the reverse."""
     pytest.importorskip('jax')
     from aragog.jax.phase import compute_fluxes
 
-    solver = _separation_solver(rheology)
-    eos, params, mesh = _jax_parts(solver, separation_heat='phase')
-    _, other, foreign = _jax_parts(solver, separation_heat='interval')
-    y = _profile(solver, np.where(np.arange(solver._n_stag) % 2, 0.35, 0.95))
-
-    def heat(mode, grid):
-        """Return the separation heat flux [W/m²] on the given mesh."""
-        return compute_fluxes(y, 0.0, eos, mode, grid, np.zeros_like(y)).jgrav_heat
-
-    expected = heat(params, mesh)
-    assert np.max(np.abs(expected - heat(other, foreign))) > 0
-    np.testing.assert_allclose(heat(params, foreign), expected, rtol=1e-10, atol=0)
-
-
-@pytest.mark.parametrize('now', [True, False])
-def test_direct_flux_uses_the_peak_of_the_current_rheology(now):
-    """The direct flux must ignore a peak that was found with the solid rheology on when it is
-    off now, and the reverse: the drag of the mixture then has another viscosity."""
-    pytest.importorskip('jax')
-    from aragog.jax.phase import compute_fluxes
-
-    solver = _separation_solver(True)
+    solver = _separation_solver(enabled or peak_enabled)
     solid = solver.parameters.phase_solid.rheology
     y = _profile(solver, np.where(np.arange(solver._n_stag) % 2, 0.35, 0.95))
-    eos, params, mesh = _jax_parts(solver, rheology=replace(solid, enabled=now))
-    _, other, foreign = _jax_parts(solver, rheology=replace(solid, enabled=not now))
+    eos, params, mesh = _jax_parts(solver, rheology=replace(solid, enabled=enabled))
+    _, other, foreign = _jax_parts(
+        solver, separation_heat=peak_heat, rheology=replace(solid, enabled=peak_enabled)
+    )
 
-    def heat(mode, grid):
+    def heat(phase_params, on_mesh):
         """Return the separation heat flux [W/m²] on the given mesh."""
-        return compute_fluxes(y, 0.0, eos, mode, grid, np.zeros_like(y)).jgrav_heat
+        return compute_fluxes(y, 0.0, eos, phase_params, on_mesh, np.zeros_like(y)).jgrav_heat
 
     expected = heat(params, mesh)
     assert np.max(np.abs(expected - heat(other, foreign))) > 0

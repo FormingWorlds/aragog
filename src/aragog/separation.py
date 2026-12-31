@@ -14,7 +14,9 @@ shape ``(m, n_faces)`` and returns the mass flux of the melt against the crystal
 positive upward, in the same shape. A second argument moves it from the faces to other places in
 the column, as node numbers: 7.3 lies 0.3 of a cell above node 7. The heat flux
 [W/m^2] has its own law, :func:`heat_flux_law`, and its own peak: only the heat flux changes the
-entropy of a cell, so its flux between 2 cells must be the extremum of its own law.
+entropy of a cell, so its flux between 2 cells must be the extremum of its own law. The heat per
+kg of ``energy.separation_heat = 'interval'`` is constant at a face, so there both paths take the
+extremum of the mass flux and multiply it afterwards.
 
 References
 ----------
