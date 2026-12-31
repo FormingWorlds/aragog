@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from hypothesis import assume, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 from scipy.constants import Julian_year
 
@@ -268,6 +268,7 @@ def check(mush, budget, x, share, drive, growth, loss):
     drive=st.floats(1.0e-3, 1.0e6),
     strength=st.floats(1.0e-9, 1.0e3),
 )
+@example(x=0.3125, share=5.0e-324, drive=308761.0, strength=24.0)  # the growth underflows
 def test_the_check_accepts_the_law(x, share, drive, strength):
     """The growth of the law passes at each melt fraction, share, heat flux and melt supply."""
     mush = Mush()

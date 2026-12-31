@@ -342,6 +342,17 @@ def test_separation_at_lid_requires_one_peak(monkeypatch):
         build_supply(s, 1.0)
 
 
+def test_the_lid_refuses_tables_without_heat_for_the_phase_change(monkeypatch):
+    """Tables that leave no heat for the melt at the pressure of the lid base stop the setup."""
+    from aragog import lid_supply
+
+    s = _column()
+    no_heat = np.array([-1.0]), np.array([1.0e5])
+    monkeypatch.setattr(lid_supply, 'heat_of_moving_melt', lambda *_: no_heat)
+    with pytest.raises(ValueError, match='heat of moving melt must be positive'):
+        lid_supply.build_supply(s, 1.0)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('heat', SEPARATION_HEAT_MODES)
 @pytest.mark.parametrize('share', [0.0, 1.0])
