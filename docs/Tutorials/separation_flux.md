@@ -170,7 +170,7 @@ melt fraction 1.00 above the mush: 0.000e+00 W/m^2
 
 ## 4. Choose the heat of the moving melt
 
-By default the melt carries the heat that turns crystals into melt. `heat_of_moving_melt` gives this heat at the solidus and at the liquidus, and it is linear in the melt fraction between them. We compare it with `latent_heat`, which also warms the rock from the solidus to the liquidus. Then we set `separation_heat = "interval"` and print the flux of a mush with a melt fraction of 0.8 in both cells again.
+By default the melt carries the heat that turns crystals into melt. `heat_of_moving_melt` gives this heat at the solidus and at the liquidus, and it is linear in the melt fraction between them. We compare it with `latent_heat`, which also counts the heat that warms the rock from the solidus to the liquidus. Then we set `separation_heat = "interval"` and print the flux of a mush with a melt fraction of 0.8 in both cells again.
 
 ```python
 from aragog.separation import heat_of_moving_melt

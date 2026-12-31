@@ -102,16 +102,14 @@ The rule for the front assumes 1 mixed bed below 1 layer of melt. Where the mush
 | A cell that melts | Its front moves, and with 1 % to 2 % crystals also the share $u^2(3-2u)$ for the front above it. So its melt fraction at one of its faces can fall a little. | In melt fraction, less than the change of the liquidus over an adjacent cell divided by the melting interval |
 | Crystals in the melt | The melt above the front holds the crystal fraction $c_m$, which the rule takes from the cell above. | The front is misplaced by about $q^2$ of a cell: 1 % for $q = 0.1$. |
 | A bed with entropy that rises upward | Such a bed has no convection. Its side of the face takes the flux at the front and not at the face, and its entropy counts as constant above the face. | About the change of the melt fraction of the bed between the face and the front |
-| Latent heat, gravity, viscosity of the solid | The flux takes them at the face and not at the front. | Their change over at most 1 cell |
+| Heat per kg of melt, gravity, viscosity of the solid | The flux takes them at the face and not at the front. | Their change over at most 1 cell |
 | Peak of the flux law at the front | It is linear between the peaks at the 2 faces, so the flux can be too small. | With the PALEOS tables below $10^{-5}$ of the flux on 160 levels down to 150 GPa, with the SPIDER tables up to $10^{-3}$ on cells of 0.9 GPa. In the 1 cell in which melt and crystals reach the same density up to 12 % of a flux that goes to 0 there |
 
 ## The heat that moves with the melt
 
-How much heat does 1 kg of melt carry when it rises past the crystals?
-
 The default `separation_heat = "phase"` counts the heat that turns crystals into melt. Part of the heat supplied to a mush warms both phases. Aragog subtracts that part.
 
-At the face pressure $P$ (Pa), the temperature $T$ (K) and specific entropy $S$ (J kg$^{-1}$ K$^{-1}$) rise linearly with melt fraction $x$. Write $T = T_\mathrm{s} + xD$ and $S = S_\mathrm{s} + xA$. The subscript $\mathrm{s}$ denotes the solidus. The increases from solidus to liquidus are $D$ and $A$.
+At the face pressure $P$ (Pa), the temperature $T$ (K) and specific entropy $S$ (J kg$^{-1}$ K$^{-1}$) rise linearly with melt fraction $x$. Write $T = T_\mathrm{s} + xD$ and $S = S_\mathrm{s} + xA$. The subscript $\mathrm{s}$ denotes the solidus. The increases from solidus to liquidus are $D$ (K) and $A$ (J kg$^{-1}$ K$^{-1}$).
 
 A change $\mathrm{d}x$ takes $TA\,\mathrm{d}x$ per kilogram and raises the temperature by $D\,\mathrm{d}x$. With heat capacities $c_\mathrm{s}$ for crystals at the solidus and $c_\mathrm{l}$ for melt at the liquidus (J kg$^{-1}$ K$^{-1}$), the phase change takes (J kg$^{-1}$)
 
@@ -119,13 +117,15 @@ $$
 L_\mathrm{m}(x) = T(x)\,A - D\,\left[x\,c_\mathrm{l} + (1-x)\,c_\mathrm{s}\right].
 $$
 
-Separation changes entropy through the heat flux $q(x)=j(x)L_\mathrm{m}(x)$ (W m$^{-2}$). Both factors use the face pressure. Aragog applies the [minimum or maximum rule](#the-flux-between-2-cells) directly to $q$. Its peak can differ from that of $j$. For equal cell fractions the flux is $q(x)$. Where mass moves, the ratio of heat to mass flux lies between the two cell values of $L_\mathrm{m}$.
+Separation changes entropy through the heat flux $q(x)=j(x)L_\mathrm{m}(x)$ (W m$^{-2}$). $L_\mathrm{m}$ uses the face pressure. With cell means, $j$ uses that pressure too. With a reconstructed front, $j$ takes the pressure at the front for the value from that side. Aragog applies the [minimum or maximum rule](#the-flux-between-2-cells) directly to $q$. Its peak can differ from that of $j$. For equal cell means without reconstruction the flux is $q(x)$. With cell means and nonzero mass flux, the ratio of heat to mass flux lies between the two cell values of $L_\mathrm{m}$.
 
-For comparison with SPIDER, `"interval"` uses $L(P)=(T_\mathrm{s}+D/2)A$, including the heat to warm both phases, with $A$ of at least 1 J kg$^{-1}$ K$^{-1}$. The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) always uses $L(P)$. Aragog evaluates Eq. 9 of Bower et al. (2018)[^cite-bower2018] at the midpoint temperature. In a [stored column](../Validation/separation_flux.md#one-answer-for-the-grid-and-the-start), $L_\mathrm{m}$ is 22 % to 23 % smaller than $L(P)$ at the faces where melt moves.
+For comparison with SPIDER, `"interval"` uses $L(P)=(T_\mathrm{s}+D/2)A$, including the heat to warm both phases, with $A$ of at least 1 J kg$^{-1}$ K$^{-1}$. The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) always uses $L(P)$. Aragog evaluates Eq. 9 of Bower et al. (2018)[^cite-bower2018] at the midpoint temperature.
 
 **Where this is checked.** [Moving melt carries the heat of the phase change](../Validation/separation_flux.md#moving-melt-carries-the-heat-of-the-phase-change).
 
 ## What a mush of 1 composition leaves out
+
+The model assigns one temperature and one composition to both phases in a cell. These assumptions affect the boundary between a mush and clear melt.
 
 - **Freezing on arrival.** The mush of Aragog has 1 composition, so its melt is colder than a clear layer above it. A part of the melt freezes as it enters the layer: 29 % to 48 % for a mush with a melt fraction of 0.3 to 0.9 between 5 and 130 GPa, with the PALEOS tables that the tests store. This is an estimate at constant pressure, for a mush that ends directly at the clear layer. In a rock of 2 components the melt has its own composition and stays liquid.
 - **Curvature.** In Aragog the entropy of the mush is linear in $x$. In a simple rock of 2 components the enthalpy is linear instead. For such a rock with a melting interval of 963 K below 4814 K, $L_\mathrm{m}$ is right at $x = 0.5$, 7.2 % too small at 0.3 and 7.2 % too large at 0.7 ([Validation](../Validation/separation_flux.md#melt-in-a-rock-of-2-components-carries-the-same-heat)).
@@ -198,8 +198,6 @@ The limits come from a scan of the law of the heat flux with 4 sets of equation-
 ## Limits
 
 - **Accuracy.** With the cell means the flux is first order in the cell size where the melt fraction is smooth ([Melt fractions at a face](#melt-fractions-at-a-face)). The mean error of a settling column falls at an order of 0.6 to 0.75, because the exact solution has jumps ([Validation](../Validation/separation_flux.md#a-settling-column-converges-to-its-exact-solution)).
-- **1 peak.** At setup the solver takes the law of each face at about 1,000 melt fractions. It stops with a `ValueError` that names the pressure if a value is not finite or if one of 2 errors is too large. A dip between 2 peaks can change a heat flux by at most $10^{-3}$ W m$^{-2}$. The search can miss the height of the peak by at most $10^{-6}$ of its heat flux plus $10^{-3}$ W m$^{-2}$. Both limits hold at the sampled melt fractions, so the check does not see a dip that lies between 2 of them.
-- **Accuracy.** The flux is first order in the cell size where the melt fraction is smooth. The mean error of a settling column falls at an order of 0.6 to 0.75, because the exact solution has jumps ([Validation](../Validation/separation_flux.md#a-settling-column-converges-to-its-exact-solution)).
 - **1 peak.** At setup the solver takes the law of the heat flux of each face at about 1,000 melt fractions. It stops with a `ValueError` that names the pressure if a value is not finite or if one of 2 errors is too large. A dip between 2 peaks can be at most $10^{-3}$ W m$^{-2}$. The search can miss the height of the peak by at most $10^{-6}$ of it plus $10^{-3}$ W m$^{-2}$. Both limits hold at the sampled melt fractions, so the check does not see a dip that lies between 2 of them. 2 such dips are known on the test tables, for a transition of the smallest width and for a solid $10^{37}$ times as viscous as the melt. They change the flux by at most 2 parts in 100,000.
 - **Tables without heat for the phase change.** $L_\mathrm{m}$ is linear in $x$, so it is positive in the whole mush if it is positive at both ends. The setup stops with a `ValueError` that names the pressure if an end is 0, negative or not finite. The JAX path checks its own tables in the same way.
 - **Rheological transition.** With `separation_viscosity = "mixture"` the drag changes with the melt fraction at the rheological transition, which can give the law a second peak ([Which transitions give 1 peak](#which-transitions-give-1-peak)). The setup refuses a transition that it cannot check.

@@ -2,7 +2,7 @@
 
 Aragog is a deliberate descendant of SPIDER (Bower et al. (2018)[^cite-bower2018]) and shares its formulation: a 1-D spherically symmetric finite-volume mantle with specific entropy as the prognostic variable, modified-Newton BDF time integration, and SPIDER-style two-branch tanh smoothing across phase boundaries. The two codes diverge in implementation language, in the way the Jacobian is built, in the EOS tables they consume by default, and in how they connect to the outside world.
 
-This page summarises the points of agreement and divergence and gives guidance on when to pick which code.
+This page compares the equations, material properties and boundary conditions in the 2 codes.
 
 ## Summary table
 

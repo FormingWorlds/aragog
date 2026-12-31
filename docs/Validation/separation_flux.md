@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the separation flux: the melt and the crystals that move past each other between 2 cells of a mush, and the heat that moves with them ([Settling of crystals](../Explanations/separation_flux.md)). Where the melt is lighter than the crystals, as in all plots of this page, the melt rises and the crystals sink.
+This page checks the separation flux: the melt and the crystals that move past each other between 2 cells of a mush, and the heat that moves with them ([Settling of crystals](../Explanations/separation_flux.md)). Where the melt is lighter than the crystals, as in all plots of this page, the melt rises and the crystals sink. If each kilogram carries too much heat, the clear layer can grow too fast even at the correct mass flux.
 Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
 If this part were wrong, a mush could take crystals out of a melt that has none, and the heat of the melt would warm the clear melt from below.
 The surface of a magma ocean in a PROTEUS run could then heat up while the planet loses heat, and the magma ocean would freeze at the wrong rate.
@@ -13,10 +13,9 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $x$ is the melt fraction of a cell, from 0 (solid) to 1 (clear melt). It is $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ limited to $[0, 1]$, with $S$ the entropy of the cell and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropies at its pressure.
 - $j(x)$ is the flux law at the pressure of a face: the mass flux of rising melt against sinking crystals, in kg m$^{-2}$ s$^{-1}$. $q(x)$ is the law of the heat flux in W m$^{-2}$, $j(x)$ times the heat of the moving melt. The solver takes the flux between 2 cells from $q$, because only the heat flux changes the entropy of a cell.
 - The flux at the face state takes $j$ at 1 melt fraction per face, that of the entropy between the 2 cells (for 2 mush cells at equal pressure the mean of their melt fractions), and weights it with the cell below, as SPIDER does ([Aragog vs SPIDER](../Explanations/spider_comparison.md#separation-flux)). Some cases compute it on the same state as the case to compare with; SPIDER itself does not run.
-- The [freezing column](#a-freezing-column-converges-to-its-exact-solution) uses a simple flux law of its own. All other cases use the drag viscosity of the mixture and crystals of 1 mm radius.
+- The [freezing column](#a-freezing-column-converges-to-its-exact-solution) uses a simple flux law of its own.
 - The heat of the moving melt is the heat that turns crystals into melt, $L_\mathrm{m}(x)$ in J kg$^{-1}$ ([The heat that moves with the melt](../Explanations/separation_flux.md#the-heat-that-moves-with-the-melt)). The heat of the whole interval, $L(P)$, also warms the rock from the solidus to the liquidus. The setting `separation_heat = "interval"` selects it.
 - $T_\mathrm{s}$ is the solidus temperature and $D$ the difference between the liquidus and the solidus temperature (K). $A = S_\mathrm{liq} - S_\mathrm{sol}$ is the entropy of the melting interval, and $c_\mathrm{s}$ and $c_\mathrm{l}$ are the heat capacities of crystals at the solidus and of melt at the liquidus (J kg$^{-1}$ K$^{-1}$). The temperature of a mush is $T(x) = T_\mathrm{s} + x\,D$.
-- All cases on PALEOS tables or on the test tables use the drag viscosity of the mixture and crystals of 1 mm radius.
 
 ## A cell gives away only a phase that it holds
 
@@ -31,7 +30,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Separation heat flux at a face above a cell with a melt fraction of 0.8, against the melt fraction of the cell above, for the code and for the flux at the face state](../assets/validation/separation_face_flux.svg#only-light){ width="80%" }
 ![Separation heat flux at a face above a cell with a melt fraction of 0.8, against the melt fraction of the cell above, for the code and for the flux at the face state](../assets/validation/separation_face_flux_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is $g$ of the cell above the face; the vertical line marks its liquidus. The y axis is the heat flux of the rising melt. The solid line is the code; the dotted line is the flux at the face state. To the left of $g = 0.8$ the upper cell holds more crystals than the lower one, and the flux stays at the value of the lower cell. A pass is a solid line that never rises and is exactly 0 from $g = 1$ on. The dotted line keeps more than a third of its height there.
+**How to read the plot.** The x axis is $g$ of the cell above the face; the vertical line marks its liquidus. The y axis is the heat flux of the rising melt (W m$^{-2}$). The solid line is the code; the dotted line is the flux at the face state. To the left of $g = 0.8$ the upper cell holds more crystals than the lower one, and the flux stays at the value of the lower cell. A pass is a solid line that never rises and is exactly 0 from $g = 1$ on. The dotted line keeps more than a third of its height there.
 
 ??? info "Test details"
     - Reference: $j = 0$ at $x = 0$ and at $x = 1$ (exact identity).
@@ -133,7 +132,7 @@ For the PALEOS tables at 60 GPa, $T_\mathrm{s} = 3862$ K, $D = 957$ K, $A = 1569
 
 **What it tests.** Crystals sink out of the top of a deep mush at 60 GPa. The mush has a melt fraction of 0.3, 0.7 or 0.9. The heat fluxes come from the code, and each cell gains what comes in through one face and loses what leaves through the other. The run ends when the exact edge of the clear layer has crossed 0.6 of a column of 100 km. The test compares the depth of the edge on 40, 80 and 160 cells with the heat of the phase change, and on 80 cells with the heat of the whole interval. The crystals are as weak as the melt here, so that a mush with a melt fraction of 0.3 moves too.
 
-**How we know the right answer.** The heat that melts 1 kg from the solidus to the melt fraction $x$ is $H(x) = A\,(T_\mathrm{s}\,x + D\,x^2/2)$. The heat flux and $H$ both depend on $x$ alone. So the edge moves as in the theory of Kynch (1952)[^cite-kynch1952], with heat in place of mass: at the largest value of $[F(x_0) - F(x)]/[\rho\,(H(x) - H(x_0))]$ over $x > x_0$. Here $F$ is the heat flux at 1 melt fraction, $\rho$ the density and $x_0$ the melt fraction of the mush. Most of the jump goes to clear melt.
+**How we know the right answer.** The heat that melts 1 kg from the solidus to the melt fraction $x$ is $H(x) = A\,(T_\mathrm{s}\,x + D\,x^2/2)$ (J kg$^{-1}$). The heat flux $q$ and $H$ both depend on $x$ alone. So the edge moves as in the theory of Kynch (1952)[^cite-kynch1952], with heat in place of mass: at the largest value of $[q(x_0) - q(x)]/[\rho\,(H(x) - H(x_0))]$ over $x > x_0$. Here $F$ is the heat flux at 1 melt fraction, $\rho$ the density and $x_0$ the melt fraction of the mush. Most of the jump goes to clear melt.
 
 **Why it matters.** The depth of the clear layer sets the size of the magma ocean that exchanges heat and gases with the atmosphere.
 

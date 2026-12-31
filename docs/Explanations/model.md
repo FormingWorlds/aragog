@@ -111,7 +111,7 @@ $$
 F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-with $L_\mathrm{m}$ the heat that turns crystals into melt, from the EOS tables at the pressure of the face ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
+with $L_\mathrm{m}$ (J kg$^{-1}$) the heat that turns crystals into melt, from the EOS tables at the pressure of the face ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
 
 ### Chemical mixing of melt fraction
 
@@ -223,7 +223,7 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 - Local thermal equilibrium between solid and melt (single entropy field).
 - Time-invariant pressure and gravity profiles (set at construction; not co-evolved).
 - Parameterised convection via mixing-length eddy diffusion of entropy, not explicit momentum equations.
-- Mixed-phase physics through a [melt fraction](phase_transitions.md#melt-fraction) $\phi(P, S)$ clipped to $[0, 1]$ and the EOS-derived latent heat $L(P)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER (with the default `tanh` phase smoothing); the [chemical-mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) uses the gradient of a separate, smoothly clipped melt fraction of the cells.
+- Mixed-phase physics through a [melt fraction](phase_transitions.md#melt-fraction) $\phi(P, S)$ clipped to $[0, 1]$ from the equation of state. Mixing uses the heat of the whole interval $L(P)$. By default separation uses only the heat of the phase change $L_\mathrm{m}(P,\phi)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER (with the default `tanh` phase smoothing); the [chemical-mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) uses the gradient of a separate, smoothly clipped melt fraction of the cells.
 
 ## Symbols and units
 

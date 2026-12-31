@@ -1,6 +1,6 @@
 # Heat transport
 
-Aragog assembles the total radial heat flux at each basic node from 4 contributions that the configuration switches on or off:
+The difference between the heat that enters a shell and the heat that leaves it changes its entropy. Aragog assembles the total radial heat flux at each basic node from 4 contributions that the configuration switches on or off:
 
 $$
 F_\mathrm{tot} = F_\mathrm{cond} + F_\mathrm{conv} + F_\mathrm{grav} + F_\mathrm{mix}.
@@ -141,7 +141,7 @@ $$
 F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-where $L_\mathrm{m}$ is the heat that turns crystals into melt, from the EOS tables at the pressure of the face. The heat flux between 2 cells is the extremum of this product ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
+where $L_\mathrm{m}$ (J kg$^{-1}$) is the heat that turns crystals into melt, from the EOS tables at the pressure of the face. The heat flux between 2 cells is the extremum of this product ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
 
 ### Melt-solid mobility across the three Abe regimes
 
