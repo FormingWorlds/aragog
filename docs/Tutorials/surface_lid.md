@@ -367,11 +367,18 @@ def run_supply(share):
 
 for share in (0.0, 1.0):
     state = run_supply(share)
-    print(share, state.lid_delta, state.lid_stop_with_melt)
+    print(f'retained {share:.1f}: lid {state.lid_delta:.3f} m, limit over melt {state.lid_stop_with_melt}')
 ```
 
-Read the columns as retained fraction, thickness in m and whether the thickness limit acts over melt.
-With the test tables, both calls give about 1.65 m after 0.01 yr and the flag is false.
+The output (about 12 s):
+
+```text
+retained 0.0: lid 1.647 m, limit over melt False
+retained 1.0: lid 1.647 m, limit over melt False
+```
+
+The flag is true when the thickness limit stops the growth of a lid over melt.
+Both fractions give the same thickness after 0.01 yr: the top cell holds less than 1% melt, and at this fraction no melt rises to the lid.
 For an example where retention affects the speed, see [growth after closure](../Validation/surface_lid.md#growth-after-the-lid-closes).
 Use this short calculation to check the settings. The early thickness depends on the [top cell width](../Explanations/surface_lid.md#limits-of-a-supply-estimate).
 
