@@ -21,6 +21,7 @@ from aragog.lid_supply import (
     counterflow_heat,
     lid_growth_rate,
     melt_budget,
+    smoothed_heat_jump,
 )
 from aragog.separation import heat_of_moving_melt
 from tests.conftest import write_ps_table
@@ -69,7 +70,7 @@ class Mush:
     MgSiO3 at 40 MPa. The heat of the melt, counted down from the liquidus, and that of the
     crystals, counted up from the solidus, add up to the heat of the mush at each melt fraction
     only for ``c_l = c_s + A / 2``, with ``A`` the entropy between solidus and liquidus. The
-    tables meet this within 0.2 % of ``c_l - c_s``.
+    tables meet this within 0.3 % of ``c_l - c_s``.
     """
 
     def __init__(
@@ -382,6 +383,22 @@ def test_the_check_finds_a_growth_that_is_a_little_too_slow(strength, message):
         else:
             with pytest.raises(RuntimeError, match=message):
                 check(mush, budget, 0.1, 5.0, *state)
+
+
+def test_the_check_adds_only_the_heat_of_the_numerical_width():
+    """Close to the solidus the law adds the part ``1 - dh / W`` of the heat that is missing. The
+    check refuses a cell that takes 1 % more, which melt that rises cannot bring."""
+    mush = Mush()
+    x = 5.0e-4
+    budget = budget_of(mush, 1.0, 0.0)
+    supply = np.interp(x, budget.fraction, budget.supply)
+    drive = 1.25 * supply
+    growth, loss = mush.grow(x, 0.0, drive, largest_flux(budget, mush, x))
+    share = 1.0 - mush.excess(x) / smoothed_heat_jump(mush.excess(x), mush.H, np)
+    assert share > 0.5 and loss - F_C == pytest.approx(supply + share * (drive - supply))
+    check(mush, budget, x, drive, growth, loss)
+    with pytest.raises(RuntimeError, match='needs melt'):
+        check(mush, budget, x, drive, growth, loss + 0.01 * drive)
 
 
 @pytest.fixture(scope='module')

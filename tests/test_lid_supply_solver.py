@@ -212,8 +212,8 @@ def test_the_check_does_not_take_its_heat_from_the_table_of_the_lid(monkeypatch)
     s = _column(share=1.0)
     assert modes[0] == 'phase' and s._lid_budget is not None
     _set_lid(s, 0.2, 30.0)
-    with pytest.raises(RuntimeError, match='the lid '):
-        s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+    with pytest.raises(RuntimeError, match=r'violated at step 7, t=2.5\d*e\+01 yr: the lid '):
+        s._check_lid_step(s._lid_delta_lo, 7, 25.0)
 
 
 def _set_lid(s, x, thickness, surface=950.0):
@@ -299,16 +299,17 @@ def test_the_check_leaves_out_a_front_that_a_stop_slows(case):
 
 @pytest.mark.physics_invariant
 def test_the_check_needs_a_lid_that_grows():
-    """A table with the heat of the interval fails under a growing lid. The check leaves out a cell
-    without a lid and a lid that melts from below."""
+    """A table with the heat of the interval fails under a growing lid over all or 30 % of the
+    surface. The check leaves out a cell without a lid and a lid that melts from below."""
     from dataclasses import replace
 
     s = _column()
     s._lid_supply = _column(heat='interval')._lid_supply
     growing, melting = _set_lid(s, 0.2, 30.0), _set_lid(s, 0.56, 30.0)
     assert growing.rates.speed > 0.0 > melting.rates.speed and melting.rates.w > 0.9
-    with pytest.raises(RuntimeError, match='the lid '):
-        s._check_lid_melt(growing)
+    for cover in (1.0, 0.3):
+        with pytest.raises(RuntimeError, match='the lid '):
+            s._check_lid_melt(replace(growing, rates=replace(growing.rates, w=cover)))
     s._check_lid_melt(replace(growing, rates=replace(growing.rates, w=0.0)))
     s._check_lid_melt(melting)
 
