@@ -1668,10 +1668,8 @@ def compute_fluxes(
     gphi_stag = (S_stag - S_sol_stag) / dS_stag
     solid = (log10_eta_eff[1:-1],) if params.rheology.enabled else ()  # follows the state
     peak, table = mesh.separation_peak, mesh.separation_table
-    if mesh.separation_peak_law not in (
-        None,
-        (params.separation_heat, params.rheology.enabled),
-    ):
+    key = (params.separation_heat, params.rheology.enabled)
+    if mesh.separation_peak_law not in (None, key):
         peak = table = None  # found for another law
     if table is not None:
         peak = peak_of_stored_law(table, *solid)
