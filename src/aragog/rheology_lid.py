@@ -547,7 +547,11 @@ def _compute_stagnant_lid_state_core(
     _invalid_inputs: Any = False,
     _use_public_kernels: bool = False,
 ) -> dict[str, Any]:
-    """Unchecked core evaluation of the stagnant-lid boundary-layer state."""
+    """Evaluate the stagnant-lid boundary layer.
+
+    The temperature contrast sets the driving stress through the phase expansivity.
+    The diffusivity in the Rayleigh number uses the heat capacity for energy storage.
+    """
     r = xp.asarray(radii, dtype=float)
     T = xp.asarray(temperature, dtype=float)
     P = _clamp_pressure(pressure, xp)

@@ -71,6 +71,21 @@ MATPROP_SMOOTH_WIDTH_WARN_MAX: float = 0.05
 MATPROP_SMOOTH_WIDTH_MIN: float = 1e-300
 
 
+def check_mush_buoyancy(
+    value: str, cp_blend: str = 'latent', const_properties: bool = False
+) -> None:
+    """Check the buoyancy law and its thermodynamic assumptions."""
+    if not isinstance(value, str):
+        raise TypeError(f'mush_buoyancy must be a string, got {value!r}')
+    if value not in ('mean', 'local'):
+        raise ValueError(f"mush_buoyancy must be 'mean' or 'local', got {value!r}")
+    if value == 'local' and (cp_blend != 'latent' or const_properties):
+        raise ValueError(
+            "mush_buoyancy='local' requires cp_blend='latent' and const_properties=false. "
+            "Use mush_buoyancy='mean' for other properties."
+        )
+
+
 def check_matprop_smooth_width(value: float) -> None:
     """Raise ``ValueError`` unless ``value`` is a real scalar in [``MATPROP_SMOOTH_WIDTH_MIN``, 1).
 
@@ -201,6 +216,10 @@ class MixedPhaseConfig:
         mixture, McKenzie 1984 Eq. 3.7: a factor ``1 - phi`` on the
         Blake-Kozeny-Carman and Rumpf-Gupte terms) or ``'solid'`` (against
         the solid, Abe 1995 Eq. 40, as SPIDER). Default ``'mixture'``.
+    mush_buoyancy : str
+        With ``'local'``, the flow law and adiabat use the derivative of specific volume
+        at constant pressure in the unblended mush. The default ``'mean'`` uses the
+        mean melting temperature and the density contrast of the two phases.
     cp_blend : str
         Mushy-zone Cp blending mode: ``'latent'`` (SPIDER-parity,
         latent-heat-augmented) or ``'linear'`` (linear blend of
@@ -274,4 +293,10 @@ class MixedPhaseConfig:
     melt_viscosity: str = attrs.field(
         default=MELT_VISCOSITY_DEFAULT,
         validator=lambda inst, _attr, value: check_melt_viscosity(value, inst.const_properties),
+    )
+    mush_buoyancy: str = attrs.field(
+        default='mean',
+        validator=lambda inst, _attr, value: check_mush_buoyancy(
+            value, inst.cp_blend, inst.const_properties
+        ),
     )

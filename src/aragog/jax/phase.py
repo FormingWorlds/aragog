@@ -43,6 +43,7 @@ from aragog.config.phases import (
     _compute_stagnant_lid_state_core,
     _compute_yield_stress_core,
     _viscous_mixing_length_factor_core,
+    check_mush_buoyancy,
     check_viscosity_ceiling,
     merge_rheology,
 )
@@ -100,6 +101,7 @@ class PhaseProperties(NamedTuple):
     visc_solid_weight: jax.Array | None = None  # [-]
     temperature_slope: jax.Array | None = None  # (dT/dS)_P [K^2 kg/J]
     log10_visc_melt: jax.Array | None = None  # log10 of the melt viscosity [Pa s]
+    flow_heat_capacity: jax.Array | None = None  # [J/kg/K]
 
 
 class FluxOutput(NamedTuple):
@@ -192,6 +194,7 @@ class PhaseParams(eqx.Module):
     # Melt fractions of Jgrav from the profile inside the cells; static: it picks the program.
     separation_subcell: bool = eqx.field(static=True, default=False)
     separation_follows_temperature: bool = eqx.field(static=True, default=False)
+    mush_buoyancy: str = eqx.field(static=True, default='mean')
     # 'constant': log10_visc_liquid at every node; 'mgsio3': the law at the P and T of the node.
     melt_viscosity: str = eqx.field(static=True, default=MELT_VISCOSITY_DEFAULT)
 
@@ -223,6 +226,7 @@ class PhaseParams(eqx.Module):
         separation_subcell: bool = False,
         melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
         separation_follows_temperature: bool = False,
+        mush_buoyancy: str = 'mean',
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -283,6 +287,8 @@ class PhaseParams(eqx.Module):
         self.separation_subcell = bool(separation_subcell)
         check_separation_follows_temperature(separation_follows_temperature)
         self.separation_follows_temperature = separation_follows_temperature
+        check_mush_buoyancy(mush_buoyancy)
+        self.mush_buoyancy = mush_buoyancy
         check_melt_viscosity(melt_viscosity)
         self.melt_viscosity = melt_viscosity
 
@@ -345,9 +351,15 @@ class PhaseParams(eqx.Module):
             'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
             'melt_viscosity': parameters.phase_mixed.melt_viscosity,
+            'mush_buoyancy': parameters.phase_mixed.mush_buoyancy,
         }
         kwargs.update(overrides)
         check_melt_viscosity(kwargs['melt_viscosity'], parameters.phase_mixed.const_properties)
+        check_mush_buoyancy(
+            kwargs['mush_buoyancy'],
+            parameters.phase_mixed.cp_blend,
+            parameters.phase_mixed.const_properties,
+        )
         return cls(**kwargs)
 
 
@@ -806,6 +818,7 @@ def evaluate_phase(
         k_solid=params.k_solid,
         k_liquid=params.k_liquid,
         matprop_smooth_width=params.matprop_smooth_width,
+        mush_buoyancy=params.mush_buoyancy,
     )
     phi = state.melt_fraction
     log10_visc_melt = params.log10_visc_liquid
@@ -858,6 +871,7 @@ def evaluate_phase(
         temperature=state.temperature,
         density=state.density,
         heat_capacity=state.heat_capacity,
+        flow_heat_capacity=state.flow_heat_capacity,
         thermal_expansivity=state.thermal_expansivity,
         dTdPs=state.dTdPs,
         melt_fraction=phi,
@@ -1236,7 +1250,11 @@ def compute_mlt(
     """
     alpha = phase_basic.thermal_expansivity
     T = phase_basic.temperature
-    Cp = phase_basic.heat_capacity
+    Cp = (
+        phase_basic.flow_heat_capacity
+        if params.mush_buoyancy == 'local'
+        else phase_basic.heat_capacity
+    )
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
@@ -1362,6 +1380,9 @@ def compute_fluxes(
     surface_temperature=None,
 ) -> FluxOutput:
     """Compute all heat and mass fluxes from the entropy profile.
+
+    Lid stress depends on a temperature contrast, so it takes the phase expansivity.
+    Thermal diffusivity uses the heat capacity for energy storage.
 
     This is the physics kernel called by the ODE RHS. It is a pure
     function: no mutation, no side effects, fully JIT-compilable.

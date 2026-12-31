@@ -24,10 +24,12 @@ from aragog.config.phases import (
     SolidRheologyParams,
     _compute_arrhenius_viscosity_core,
     _compute_yield_stress_core,
+    check_mush_buoyancy,
     check_viscosity_ceiling,
     merge_rheology,
 )
 from aragog.eos.entropy import EntropyEOS
+from aragog.eos.mush import local_buoyancy
 from aragog.rheology_melt import (
     MELT_VISCOSITY_DEFAULT,
     MELT_VISCOSITY_LAWS,
@@ -124,6 +126,9 @@ class EntropyPhaseEvaluator:
     separation_buoyancy : str
         Buoyancy of the separation velocity, passed to :func:`mobility_function`:
         ``'mixture'`` (McKenzie 1984, default) or ``'solid'`` (Abe 1995, SPIDER).
+    mush_buoyancy : str
+        ``'mean'`` uses the mean melting temperature. ``'local'`` uses the fractional volume
+        derivative for the flow law and the adiabat with latent heat.
     melt_viscosity : str
         ``'constant'`` (default): the melt has ``viscosity_liquid`` at every node.
         ``'mgsio3'``: it has the value of
@@ -156,6 +161,7 @@ class EntropyPhaseEvaluator:
         rheology: SolidRheologyParams | dict | None = None,
         defer_rheology_viscosity: bool = False,
         melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
+        mush_buoyancy: str = 'mean',
     ):
         self._eos = entropy_eos
         self._g = gravitational_acceleration
@@ -185,6 +191,8 @@ class EntropyPhaseEvaluator:
         if cp_blend not in ('latent', 'linear'):
             raise ValueError(f"cp_blend must be 'latent' or 'linear', got {cp_blend!r}")
         self._cp_blend = cp_blend
+        check_mush_buoyancy(mush_buoyancy, cp_blend, const_properties)
+        self._mush_buoyancy = mush_buoyancy
         if separation_viscosity not in SEPARATION_VISCOSITY_MODES:
             raise ValueError(
                 f'separation_viscosity must be one of {SEPARATION_VISCOSITY_MODES}, '
@@ -209,6 +217,7 @@ class EntropyPhaseEvaluator:
         self._temperature_slope: npt.NDArray = np.array([])
         self._density: npt.NDArray = np.array([])
         self._heat_capacity: npt.NDArray = np.array([])
+        self._flow_heat_capacity: npt.NDArray = np.array([])
         self._thermal_expansivity: npt.NDArray = np.array([])
         self._dTdPs_val: npt.NDArray = np.array([])
         self._melt_fraction: npt.NDArray = np.array([])
@@ -396,9 +405,22 @@ class EntropyPhaseEvaluator:
             alpha_liq_b = dTdPs_liq * rho_liq * Cp_liq / np.maximum(T_liq, 1.0)
             alpha_mixed = phi_arr * alpha_liq_b + (1.0 - phi_arr) * alpha_sol_b
 
+        cp_flow = Cp_mixed
+        if self._mush_buoyancy == 'local':
+            alpha_mixed, cp_flow = local_buoyancy(
+                alpha_mixed,
+                T_mixed,
+                rho_mixed,
+                rho_sol,
+                rho_liq,
+                S_liq - S_sol,
+                dT_phase,
+                xp=np,
+            )
+
         # dTdPs: analytical from intermediates (line 249)
         dTdPs_mixed = (
-            alpha_mixed * T_mixed / (np.maximum(rho_mixed, 1.0) * np.maximum(Cp_mixed, 100.0))
+            alpha_mixed * T_mixed / (np.maximum(rho_mixed, 1.0) * np.maximum(cp_flow, 100.0))
         )
 
         # cond: linear blend (line 252-253)
@@ -460,6 +482,8 @@ class EntropyPhaseEvaluator:
         )
         self._density = _blend(rho_mixed, rho_single)
         self._heat_capacity = _blend(Cp_mixed, Cp_single)
+        if self._mush_buoyancy == 'local':
+            self._flow_heat_capacity = _blend(cp_flow, Cp_single)
         self._thermal_expansivity = _blend(alpha_mixed, alpha_single)
         self._dTdPs_val = _blend(dTdPs_mixed, dTdPs_single)
         self._thermal_conductivity_val = _blend(cond_mixed, cond_single)
@@ -669,13 +693,21 @@ class EntropyPhaseEvaluator:
 
         dT/dr|_S = -g * alpha * T / Cp
         """
-        return -self._g * self._thermal_expansivity * self._temperature / self._heat_capacity
+        return (
+            -self._g * self._thermal_expansivity * self._temperature / self.flow_heat_capacity()
+        )
 
     def gravitational_acceleration(self) -> FloatOrArray:
         return self._g
 
     def heat_capacity(self) -> FloatOrArray:
         return self._heat_capacity
+
+    def flow_heat_capacity(self) -> FloatOrArray:
+        """Heat capacity for flow and the adiabat [J/kg/K] at each node."""
+        if self._mush_buoyancy == 'local':
+            return self._flow_heat_capacity
+        return self.heat_capacity()
 
     def temperature_slope(self) -> FloatOrArray:
         """Slope ``(dT/dS)_P`` [K^2 kg/J] of the blended temperature.

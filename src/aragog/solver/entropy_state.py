@@ -816,10 +816,11 @@ class EntropyState:
         alpha = np.asarray(self.phase_basic.thermal_expansivity()).ravel()
         T = np.asarray(self.phase_basic.temperature()).ravel()
         Cp = np.asarray(self.phase_basic.heat_capacity()).ravel()
+        cp_flow = np.asarray(self.phase_basic.flow_heat_capacity()).ravel()
         g = np.asarray(self.phase_basic.gravitational_acceleration()).ravel()
 
         Cp_safe_mlt = self._maybe_warn_cp_floor(
-            Cp,
+            cp_flow,
             floor=1.0,
             site='MLT',
             consequence=(
@@ -1069,7 +1070,7 @@ class EntropyState:
             self._dSdr,
             self._eddy_diffusivity,
             self._kappac,
-            (alpha, T, Cp, g, nu),
+            (alpha, T, cp_flow, g, nu),
             (onset and self._eddy_diff_thermal > 0, onset and self._eddy_diff_chem > 0),
             self._cmb_from_node_1,
         )

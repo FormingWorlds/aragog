@@ -2210,9 +2210,10 @@ class EntropySolver:
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
             The solid rheology, switch width, convective threshold, CMB rule, separation
-            options and ``melt_viscosity`` must agree with the solver. A factory can supply
+            options, ``mush_buoyancy`` and ``melt_viscosity`` must agree with the solver. A factory can supply
             these parameters on the right-hand side it builds. A right-hand side without
-            ``separation_follows_temperature`` implies false. The checks apply to a factory or RHS
+            ``separation_follows_temperature`` implies false. Missing ``mush_buoyancy`` implies mean.
+            The checks apply to a factory or RHS
             that carries ``phase_params``. A direct ``melt_viscosity`` on the callback must
             also agree. The check assumes a constant when the RHS declares neither.
             A mismatch raises ValueError.
@@ -2277,6 +2278,7 @@ class EntropySolver:
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
             melt_viscosity = self.state.phase_basic._melt_viscosity
+            mush_buoyancy = self.state.phase_basic._mush_buoyancy
         else:  # A factory can be registered before initialize().
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
@@ -2285,14 +2287,19 @@ class EntropySolver:
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
             melt_viscosity = self.parameters.phase_mixed.melt_viscosity
-        laws = {getattr(obj, 'melt_viscosity', None) for obj in (candidate, params)} - {None}
-        if require_melt_viscosity and not laws:
-            laws.add('constant')
-        if laws and laws != {melt_viscosity}:
-            raise ValueError(
-                f'JAX CVODE factory melt_viscosity {sorted(laws)!r} does not match '
-                f'the solver value {melt_viscosity!r}'
-            )
+            mush_buoyancy = self.parameters.phase_mixed.mush_buoyancy
+        for name, expected, default in (
+            ('melt_viscosity', melt_viscosity, 'constant'),
+            ('mush_buoyancy', mush_buoyancy, 'mean'),
+        ):
+            laws = {getattr(obj, name, None) for obj in (candidate, params)} - {None}
+            if require_melt_viscosity and not laws:
+                laws.add(default)
+            if laws and laws != {expected}:
+                raise ValueError(
+                    f'JAX CVODE factory {name} {sorted(laws)!r} does not match '
+                    f'the solver value {expected!r}'
+                )
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
@@ -2604,6 +2611,7 @@ class EntropySolver:
             ),
             grain_size=self.parameters.phase_mixed.grain_size,
             cp_blend=cp_blend,
+            mush_buoyancy=self.parameters.phase_mixed.mush_buoyancy,
             separation_viscosity=separation_viscosity,
             separation_buoyancy=separation_buoyancy,
             rheology=self._solid_rheology(),
@@ -4645,6 +4653,9 @@ class EntropySolver:
 
     def _lid_evaluate(self, entropy: npt.NDArray) -> '_LidEval':
         """Lid rates and top-cell fluxes at the current RHS state.
+
+        The temperature drop across the boundary layer drives buoyancy through expansivity.
+        Thermal diffusivity uses the heat capacity for energy storage.
 
         Reads the lid states set by ``_dSdt_single``; sets the surface flux the planet loses
         in ``state._heat_flux[-1]`` and returns the flux out of the fluid and its volume. With
