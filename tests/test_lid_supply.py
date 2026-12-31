@@ -111,7 +111,7 @@ def test_hot_cell_uses_its_own_enthalpy(xp):
     dh = 1.2 * H
     for q in (50.0, 4.0):
         v, loss, _ = lid_growth_rate(q, 7.0, 100.0, RHO, dh, H, 0.3 * H, 1.0, xp=xp)
-        assert v == pytest.approx((q - 7.0) / (RHO * dh), rel=1.0e-12)
+        assert v == pytest.approx((q - 7.0) / (RHO * dh), rel=1.0e-12, abs=0.0)
         assert loss == pytest.approx(7.0, rel=1.0e-12)
 
 
@@ -460,7 +460,7 @@ def test_stop_requires_growth_without_the_limit(xp, retention):
 
 @pytest.mark.physics_invariant
 def test_flag_names_only_the_upper_limit():
-    """The melt-back stop, a cell without melt and a growth of 0 do not set the flag."""
+    """The melt-back stop, a cell without melt and a stop factor of 1 do not set the flag."""
     from aragog.lid_supply import growth_limited_with_melt
 
     upper = (sl.LID_CAP_FRAC - 0.5 * sl.LID_CAP_WIDTH) * 100.0
