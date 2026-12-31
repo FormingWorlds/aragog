@@ -167,6 +167,7 @@ The check does not cover
 
 - states in which the thickness limit or the last 0.5 J/kg/K above the solidus slow the front;
 - a crust that grows too fast;
+- the speed that JAX computes: on the JAX path the check evaluates the NumPy functions at the last state. A separate test compares both speeds;
 - an error in $L_\mathrm{m}(x)$ or in the separation law, which the check shares with the speed. The [count of melt and crystals](../Validation/surface_lid.md#the-heat-of-the-melt-that-rises-to-the-lid) tests $L_\mathrm{m}(x)$.
 
 #### A front that retreats

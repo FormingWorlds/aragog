@@ -217,6 +217,30 @@ def test_the_check_does_not_take_its_heat_from_the_table_of_the_lid(monkeypatch)
         s._check_lid_step(s._lid_delta_lo, 7, 25.0)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('right', [True, False])
+def test_a_solve_stops_with_the_error_of_the_melt_check(right):
+    """A solve of 0.01 yr lets the lid grow, and stops when the lid takes its heat from a table
+    with the heat of the whole interval."""
+    s = _column(floor=1.0e-6)
+    s.parameters.solver.end_time = 0.01
+    start = np.array(s._S0[: s._n_stag])
+    start[-1] = s._lid_S_sol + 0.3 * (s._lid_S_liq - s._lid_S_sol)
+    s.set_initial_lid(30.0, 30.0 * s._lid_hv.profile_heat(0.0, 950.0, s._lid_T_sol))
+    s.set_initial_entropy(start)
+    if not right:
+        s._lid_supply = _column(floor=1.0e-6, heat='interval')._lid_supply
+    with (
+        nullcontext()
+        if right
+        else pytest.raises(
+            RuntimeError, match=r'lid invariant violated at step \d+, t=\S+ yr: the lid '
+        )
+    ):
+        s.solve()
+        assert s.get_state().lid_delta > 30.0
+
+
 def _set_lid(s, x, thickness, surface=950.0):
     """Evaluate a full lid [m] over a melt fraction x, with a surface temperature [K]."""
     y = s._S0.copy()
@@ -300,15 +324,15 @@ def test_the_check_leaves_out_a_front_that_a_stop_slows(case):
 
 @pytest.mark.physics_invariant
 def test_the_check_needs_a_lid_that_grows():
-    """A table with the heat of the interval fails under a growing lid over all or 30 % of the
-    surface. The check leaves out a cell without a lid and a lid that melts from below."""
+    """A table with the heat of the interval fails under a growing lid over all or a small part of
+    the surface. The check leaves out a cell without a lid and a lid that melts from below."""
     from dataclasses import replace
 
     s = _column()
     s._lid_supply = _column(heat='interval')._lid_supply
     growing, melting = _set_lid(s, 0.2, 30.0), _set_lid(s, 0.56, 30.0)
     assert growing.rates.speed > 0.0 > melting.rates.speed and melting.rates.w > 0.9
-    for cover in (1.0, 0.3):
+    for cover in (1.0, 1.0e-6):
         with pytest.raises(RuntimeError, match='the lid '):
             s._check_lid_melt(replace(growing, rates=replace(growing.rates, w=cover)))
     s._check_lid_melt(replace(growing, rates=replace(growing.rates, w=0.0)))

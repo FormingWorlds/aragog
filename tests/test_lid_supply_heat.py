@@ -468,6 +468,10 @@ def test_the_solver_grows_the_lid_as_the_count(tables, validation_plot):
         assert np.max(error[~switch]) < 0.01 and np.min(missed) > 0.08 and np.max(missed) > 0.9
         assert np.max(error[switch]) == pytest.approx(at_switch, abs=1.0e-3)
         curves[share] = [1.0e3 * Julian_year * np.asarray(v) for v in (exact, *speeds)]
+    # The crystals that stay change the speed only where they limit it.
+    ratio = curves[1.0][1] / curves[0.25][1]
+    np.testing.assert_allclose(ratio[x < 0.047], 1.0, rtol=1.0e-12)
+    assert np.all(ratio[x > 0.05] > 3.0)
 
     def figure():
         """Show the speed of the front in mm/yr against the melt fraction of the top cell."""

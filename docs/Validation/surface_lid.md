@@ -637,7 +637,7 @@ Dashed lines give the solver with `separation_heat = "interval"`, the heat of th
 Below about 4.8% melt too little melt can rise to supply the heat. The cell itself must freeze faster, so the front is fast and slows steeply with more melt. Above it the fraction of crystals that stays sets the speed.
 
 **Known limit.** The count assumes that melt and crystals have the melt fraction and the temperature of the whole top cell. It does not test whether a layer with more melt forms under the lid.
-The count is exact only where the heats of melt and crystals add up to the heat of the cell. For this their heat capacities must differ by half of the entropy between solidus and liquidus. The tables of this case meet it within 0.4%. Zalmoxis writes them with `melt_heat = "twostate"`.
+The count is exact only where the heats of melt and crystals add up to the heat of the cell. For this their heat capacities must differ by half of the entropy between solidus and liquidus. The tables of this case meet it within 0.4%. Zalmoxis writes them with the option `melt_heat = "twostate"`. Its default is `"paleos"`.
 
 This misfit counts most where one rule for the speed takes over from the other. There the speed is a small difference of 2 large heats, and it is smaller when fewer crystals stay. In this case the lid grows 0.8% slower than in the count when all crystals stay and 2.8% slower when a quarter stays, in a narrow band around 4.8% melt. A separate test evaluates the formula of the solver for the speed at 40 MPa and 5 W/m². Where the rules switch it is slower than the count by up to
 
