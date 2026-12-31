@@ -408,10 +408,11 @@ class MeshArrays(eqx.Module):
     top_ratio: float
     top_bounds: jax.Array  # [J/kg/K], (S_min, S_max)
 
-    # Peak of the heat flux of separation at the interior faces, or its law (stored_separation_law)
-    # where it follows the state; both None: a full search in each evaluation of the fluxes
+    # Peak of _upwind_law at the interior faces, or that law (stored_separation_law) where
+    # it follows the state; both None: a full search in each evaluation of the fluxes
     separation_peak: jax.Array | None = eqx.field(init=False)
     separation_table: jax.Array | None = eqx.field(init=False)
+    # (separation_heat, rheology.enabled) of the search; None: no search, or a peak set by hand
     separation_peak_law: tuple[str, bool] | None = eqx.field(
         static=True, init=False, default=None
     )
@@ -1111,7 +1112,7 @@ def stored_separation_law(
 
 
 def peak_of_stored_law(stored: jax.Array, log10_eta_solid: jax.Array) -> jax.Array:
-    """Peak of the heat flux for the solid viscosities ``log10_eta_solid`` [log10 Pa s].
+    """Peak of the upwind flux law for the solid viscosities ``log10_eta_solid`` [log10 Pa s].
 
     The search of :func:`aragog.separation.peak_melt_fraction` on the law of
     :func:`stored_separation_law`: the first 3 rounds take melt fractions that are stored, the
@@ -1168,7 +1169,7 @@ SEPARATION_PROGRAMS = (_find_peak, stored_separation_law, _flux_between_cells)
 def with_separation_peak(
     mesh: MeshArrays, eos: EntropyEOS_JAX, params: PhaseParams
 ) -> MeshArrays:
-    """``mesh`` with the peak of the heat flux of separation, so that 1 search serves a whole solve.
+    """``mesh`` with the peak of :func:`_upwind_law`, so that 1 search serves a whole solve.
 
     Where the law follows the state (solid rheology with the drag viscosity of the mixture) the
     mesh gets the stored law instead, and each evaluation searches its peak. Both are None with
@@ -1469,10 +1470,10 @@ def compute_fluxes(
     params : PhaseParams
         Static material parameters and transport flags.
     mesh : MeshArrays
-        Mesh geometry and transform matrices. The peak search ignores a stored
-        peak or table for a different heat law or rheology setting. Call
-        :func:`with_separation_peak` again after a change of material properties,
-        drag law or EOS tables.
+        Mesh geometry and transform matrices. A stored peak or table is not used when it
+        was found for the other heat law, or with the solid rheology off where it is on now,
+        or the reverse. No other change is noticed: call :func:`with_separation_peak` again
+        after a change of the material properties, the drag law or the EOS tables.
     heating_rate : jax.Array
         Internal heating rate at staggered nodes [W/kg]
         (radionuclide + tidal, pre-computed by caller).
@@ -1666,12 +1667,14 @@ def compute_fluxes(
     dS_stag = jnp.maximum(eos.liquidus_entropy(mesh.P_stag) - S_sol_stag, 1.0)
     gphi_stag = (S_stag - S_sol_stag) / dS_stag
     solid = (log10_eta_eff[1:-1],) if params.rheology.enabled else ()  # follows the state
-    peak = mesh.separation_peak
-    key = (params.separation_heat, params.rheology.enabled)
-    if mesh.separation_peak_law not in (None, key):
-        peak = _find_peak(eos, params, mesh, *solid)
-    elif mesh.separation_table is not None:
-        peak = peak_of_stored_law(mesh.separation_table, *solid)
+    peak, table = mesh.separation_peak, mesh.separation_table
+    if mesh.separation_peak_law not in (
+        None,
+        (params.separation_heat, params.rheology.enabled),
+    ):
+        peak = table = None  # found for another law
+    if table is not None:
+        peak = peak_of_stored_law(table, *solid)
     elif peak is None:
         peak = _find_peak(eos, params, mesh, *solid)
     melt = eos.melt_fraction(mesh.P_stag, S_stag)
@@ -1687,7 +1690,8 @@ def compute_fluxes(
             xp=jnp,
         )
     cells = [*faces, *places, *solid]
-    # the law is flat at its peak, so a peak that moves with the state adds no slope
+    # [W/m^2] with the phase heat, [kg/m^2/s] with the interval heat (_as_heat). The law is flat
+    # at its peak, so a peak that moves with the state adds no slope.
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
     transfer = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
     jgrav_heat = _as_heat(transfer, params, phase_basic.latent_heat)

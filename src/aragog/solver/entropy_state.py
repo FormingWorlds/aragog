@@ -502,7 +502,9 @@ class EntropyState:
         """Heat flux of separation at the interior faces [W/m^2] (:mod:`aragog.separation`)."""
         x = np.ravel(self.phase_staggered.melt_fraction())
         law = self.separation_law(None if eta_eff is None else eta_eff[1:-1])
-        law = heat_flux_law(law, *self._moving_heat_ends)
+        interval = self._separation_heat == 'interval'
+        if not interval:
+            law = heat_flux_law(law, *self._moving_heat_ends)
         faces, places = (x[:-1], x[1:]), ()
         if self._separation_subcell:
             faces, places = face_melt_fractions(
@@ -515,7 +517,9 @@ class EntropyState:
         moves = eta_eff is not None and self.phase_basic._separation_viscosity == 'mixture'
         if self._separation_peak is None or moves:
             self._separation_peak = peak_melt_fraction(law, x.size - 1)
-        return face_flux(law, *faces, self._separation_peak, *places)
+        flux = face_flux(law, *faces, self._separation_peak, *places)
+        # The interval heat is constant across the melt fractions of a face.
+        return flux * self._moving_heat_ends[0] if interval else flux
 
     def _ensure_basic_phase_boundary_cache(self) -> None:
         """Populate or refresh the cached phase-boundary data at basic nodes.
