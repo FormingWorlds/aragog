@@ -328,6 +328,25 @@ def test_a_call_start_never_takes_the_jump_behind_a_fold(law, depth, heats, seed
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('slope', [0.0, 55.0])
+def test_a_closing_surface_needs_a_drop_below_50_kelvin(slope):
+    """A lid at rest below an open surface is 0.5 K colder than its base on average. The warmest
+    profile of a closed lid is colder than its base by 1 % of its drop, so it holds this heat only
+    up to a drop of 50 K, where the loss is 50 K times the sum of the skin and the slope."""
+    depth, skin = 0.01, 200.0
+    heat = HV.profile_heat(0.0, BASE - sl.LID_DT_MIN, BASE)
+    for drop, clipped in ((49.0, 0), (51.0, 1)):
+        law = SurfaceLaw(drop * (skin + slope), slope, skin, 0.0, 100.0, 0.0, 1.0, 400.0)
+        surf, out = held_surface(law, depth, depth * heat, BASE, K, HV, 1)
+        assert out.w == 1.0
+        assert out.drop == pytest.approx(drop, rel=1e-12)
+        assert surf.clipped == clipped
+        profile = HV.profile_heat(surf.s, surf.profile_top, BASE)
+        refused = float(heat_fault(profile, heat, surf.clipped, out.w)) > 0.0
+        assert refused == bool(clipped)
+
+
+@pytest.mark.physics_invariant
 def test_check_names_a_cold_lid_that_opens_in_part():
     """Above a cover of 0.001 a cold lid on the open side has its own error class. A cold closed
     lid and a lid warmer than every profile have the general one."""
