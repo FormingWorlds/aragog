@@ -348,8 +348,15 @@ def _growing_lid_at_the_stop(s, excess):
     return y
 
 
-@pytest.mark.parametrize('supply, excess, drop', [(False, 20.0, 0.02), (True, 0.0, 0.0008)])
-def test_hidden_lid_preserves_the_growth_warning(caplog, supply, excess, drop):
+@pytest.mark.parametrize(
+    'supply, excess, drop, message',
+    [
+        (False, 20.0, 0.02, 'the growth stop holds'),
+        (True, 0.0, 0.0008, 'the growth stop holds'),
+        (True, 20.0, 0.0008, 'Lid growth stops with melt'),
+    ],
+)
+def test_hidden_lid_preserves_the_growth_warning(caplog, supply, excess, drop, message):
     """Only a lid with positive cover can use the growth warning for this run.
 
     A surface ``drop`` [K] below the lid base gives the lid a cover below 0.01.
@@ -366,7 +373,7 @@ def test_hidden_lid_preserves_the_growth_warning(caplog, supply, excess, drop):
         covers.append(ev.rates.w)
         caplog.clear()
         s._check_lid_step(s._lid_delta_lo, step, float(step))
-        assert caplog.text.count('the growth stop holds') == int(step == 1)
+        assert caplog.text.count(message) == int(step == 1)
     assert covers[0] == 0.0 < covers[1] < 0.01 and covers[2] > 0.99
 
 
