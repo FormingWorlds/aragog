@@ -329,7 +329,6 @@ class RhsParts(NamedTuple):
     phase_stag: PhaseProperties
     lid: tuple | None = None  # (V_fluid, ddelta, dE, H_f, m_lid, w) with the lid [SI]
     lid_shared: jax.Array | None = None  # of ``FluxOutput``
-    crust: jax.Array | None = None  # weights of the crust with the lid, not held
 
 
 class StepPowersAux(NamedTuple):
@@ -492,25 +491,30 @@ def _lid_split(state: jax.Array, bc: BoundaryParams) -> tuple:
 
 
 def _lid_apply(
-    eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out, T_node, weights=None
+    eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out, T_node, crust_shift=None
 ):
     """The lid at the top cell, as the NumPy RHS: the surface loss in ``heat_flux[-1]``, and
     the top-face energy flux [W] and top-cell capacitance volume [m^3] of the fluid under the
     lid. With the mush base the solid cells below the lid conduct to the crystallisation front
-    (:func:`aragog.surface_lid.crust_link_change`) with the ``weights`` of
-    :func:`aragog.surface_lid.crust_weights`. ``T_node`` is the top basic node [K] of the
-    open-part response. A handed-over lid (thickness 0) leaves the mesh as it is and has zero
-    rates. For one column it does not evaluate ``lid_top``; under ``vmap`` the cond is a select
-    and both branches run.
+    (:func:`aragog.surface_lid.crust_link_change`). With ``crust_shift`` the weights of the crust
+    at all faces but the top one are held values plus this shift. ``T_node`` is the top basic
+    node [K] of the open-part response. A handed-over lid (thickness 0) leaves the mesh as it is
+    and has zero rates. For one column it does not evaluate ``lid_top``; under ``vmap`` the cond
+    is a select and both branches run.
 
     Returns ``(heat_flux, top_energy_flux, top_volume, lid_terms)``.
     """
     from aragog.jax import surface_lid as jl
-    from aragog.surface_lid import crust_link_change
+    from aragog.surface_lid import crust_link_change, crust_weights
 
     F_grid, lp = heat_flux[-1], bc.lid
+    X = S - lp.S_sol_cells
+    weights = crust_weights(X, jnp)
+    if crust_shift is not None:
+        held = jax.lax.stop_gradient(weights[:-1]) + crust_shift
+        weights = jnp.append(held, weights[-1])
     link = crust_link_change(
-        S - lp.S_sol_cells,
+        X,
         phase_stag.temperature,
         mesh.radii_stag,
         mesh.radii_basic,
@@ -1021,8 +1025,7 @@ def _dSdt_core_module_parts(
 ) -> RhsParts:
     """Rate, heat flux and staggered phase of ``dSdt_core_module``; ``heat_flux[0]`` is the
     boundary-layer flux. ``lid_shift`` goes to :func:`~aragog.jax.phase.compute_fluxes`.
-    ``crust_shift`` holds the crust weights of the sub-grid lid at all faces but the top one,
-    and shifts them."""
+    ``crust_shift`` goes to :func:`_lid_apply`."""
     from aragog.core.boundary_layer import cmb_boundary_layer_flux
 
     eos, params, mesh, bc, heating_static, H_radio_fn = args[:6]
@@ -1100,13 +1103,8 @@ def _dSdt_core_module_parts(
     )
 
     dTdS_cmb = phase_basic.temperature_slope[0]
-    lid_fix = lid_terms = crust = None
+    lid_fix = lid_terms = None
     if y_lid is not None:
-        from aragog.surface_lid import crust_weights
-
-        crust = held = crust_weights(S - bc.lid.S_sol_cells, jnp)
-        if crust_shift is not None:
-            held = jnp.append(jax.lax.stop_gradient(crust[:-1]) + crust_shift, crust[-1])
         heat_flux, *lid_fix, lid_terms = _lid_apply(
             eos,
             params,
@@ -1118,7 +1116,7 @@ def _dSdt_core_module_parts(
             heat_flux,
             flux_out,
             phase_basic.temperature[-1],
-            held,
+            crust_shift,
         )
 
     cap = mesh.cell_density * phase_stag.temperature
@@ -1159,7 +1157,6 @@ def _dSdt_core_module_parts(
         phase_stag=phase_stag,
         lid=lid_terms,
         lid_shared=flux_out.lid_shared,
-        crust=crust,
     )
 
 

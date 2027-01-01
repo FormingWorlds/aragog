@@ -251,8 +251,9 @@ def _args_from_data(
 def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, *lid_shift):
     """Nondimensional RHS of the state ``y_nd`` at time ``t_nd``; ``consts`` holds the phase
     parameters, the EOS and the core_module budget (None in the other modes). With
-    ``lid_shift`` (core_module, lid stress law) also the numbers of ``LID_SHARED`` and the crust
-    weights of the sub-grid lid, which the rates then take as held values plus these shifts."""
+    ``lid_shift`` (core_module, lid stress law) the rates take the numbers of ``LID_SHARED`` and
+    the crust weights of the sub-grid lid as held values plus these 2 shifts, and the result also
+    has these numbers, not held."""
     from aragog.jax import solver as js
 
     rhs = {
@@ -267,19 +268,24 @@ def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, *lid_shift):
     if not lid_shift:
         return rhs(t_phys, y_phys, args_tuple) * rhs_scale_jax
     parts = js._dSdt_core_module_parts(t_phys, y_phys, args_tuple, *lid_shift)
-    return parts.rate * rhs_scale_jax, parts.lid_shared, parts.crust
+    return parts.rate * rhs_scale_jax, parts.lid_shared
 
 
-def _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves, *lid_shift):
-    """``_eval_core`` with the constant leaves from the static holder ``held`` and the other
-    leaves flat; ``layout`` is the treedef of ``(data, phase_params, eos, budget)`` and its mask
-    of constant leaves."""
+def _inputs(held, layout, leaves):
+    """``(data, phase_params, eos, budget)`` with the constant leaves from the static holder
+    ``held`` and the other leaves flat; ``layout`` is its treedef and its mask of constant
+    leaves."""
     import jax
 
     treedef, mask = layout
     const, traced = iter(jax.tree.map(jax.numpy.asarray, held.tree)), iter(leaves)
-    data, *consts = jax.tree.unflatten(treedef, [next(const if m else traced) for m in mask])
-    return _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, *lid_shift)
+    return jax.tree.unflatten(treedef, [next(const if m else traced) for m in mask])
+
+
+def _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves):
+    """``_eval_core`` with the arguments of ``_inputs``."""
+    data, *consts = _inputs(held, layout, leaves)
+    return _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts)
 
 
 def _rhs_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leaves):
@@ -372,21 +378,21 @@ def _local_support(core_bc_mode, size, reach=1, lid_stress=False, lid=False):
     return *np.nonzero(depends), group
 
 
-def _lid_products(rates, y, seeds, n_faces):
+def _lid_products(rates, y, seeds, crust=None):
     """The 2 terms of the Jacobian of rates f(y, z(y), c(y)) with the numbers z of ``LID_SHARED``
-    and the crust weights c of the sub-grid lid (:func:`aragog.surface_lid.crust_weights`).
+    and the weights c of the crust with a sub-grid lid.
 
     Parameters
     ----------
     rates : Callable
-        ``(f, z, c) = rates(y, z_shift, c_shift)``, with f at the held numbers plus ``z_shift``
-        and the held weights plus ``c_shift``. The weight of the top face is not held.
+        ``(f, z) = rates(y, z_shift, c_shift)``, with f at the held numbers plus ``z_shift`` and
+        the held weights plus ``c_shift``.
     y : Array, shape (size,)
         Nondimensional state.
     seeds : Array, shape (groups, size)
         Directions for the derivative by y at held z and c.
-    n_faces : int
-        Number of held crust weights, those of the faces 2 to ``n_faces + 1``; 0 without a lid.
+    crust : Callable or None
+        The held weights ``c(y)``, those of the faces from 2 up; None without a sub-grid lid.
 
     Returns
     -------
@@ -399,23 +405,19 @@ def _lid_products(rates, y, seeds, n_faces):
     import jax
     import jax.numpy as jnp
 
-    shifts = jnp.zeros(len(LID_SHARED)), jnp.zeros(n_faces)
-    parity = np.arange(n_faces) % 2
-    directions = [seeds, np.eye(len(LID_SHARED))]
-    if n_faces:
-        directions.append(np.array([parity == 0, parity == 1], dtype=float))
-    inputs = np.cumsum([y.size, len(LID_SHARED)])
-    _, forward = jax.linearize(
-        lambda x: rates(*jnp.split(x, inputs))[0], jnp.concatenate([y, *shifts])
-    )
-    out = jax.vmap(forward)(jax.scipy.linalg.block_diag(*directions))
-    products, by_number, by_face = jnp.split(out, np.cumsum([len(seeds), len(LID_SHARED)]))
-    coupling = by_number.T @ jax.jacrev(lambda y: rates(y, *shifts)[1])(y)
-    if n_faces:
-        weights = jax.jacfwd(lambda y: rates(y, *shifts)[2][:-1])(y)
-        # a weight acts on the cells below and above its face
-        for cell in (np.arange(n_faces) + 1, np.arange(n_faces) + 2):
-            coupling = coupling.at[cell].add(by_face[parity, cell][:, None] * weights)
+    dc_dy = jnp.zeros((0, y.size)) if crust is None else jax.jacfwd(crust)(y)
+    still, z_shift, c_shift = (jnp.zeros(n) for n in (y.size, len(LID_SHARED), len(dc_dy)))
+    dz_dy = jax.jacrev(lambda y: rates(y, z_shift, c_shift)[1])(y)
+    _, forward = jax.linearize(lambda *x: rates(*x)[0], y, z_shift, c_shift)
+    products = jax.vmap(forward, (0, None, None))(seeds, z_shift, c_shift)
+    df_dz = jax.vmap(forward, (None, 0, None), 1)(still, jnp.eye(z_shift.size), c_shift)
+    coupling = df_dz @ dz_dy
+    if len(dc_dy):
+        face = np.arange(len(dc_dy))
+        every_second = (face % 2 == np.arange(2)[:, None]).astype(float)
+        df_dc = jax.vmap(forward, (None, None, 0))(still, z_shift, every_second)
+        for cell in (face + 1, face + 2):  # below and above the face
+            coupling = coupling.at[cell].add(df_dc[face % 2, cell][:, None] * dc_dy)
     return products, coupling
 
 
@@ -434,22 +436,30 @@ def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe
     import jax
     import jax.numpy as jnp
 
+    from aragog.surface_lid import crust_weights
+
     _TRACE_COUNTERS['jac'] += 1
+    data, *consts = _inputs(held, layout, leaves)
+    lid_stress = _lid_stress(consts[0])
+    lid = data[1].lid if lid_stress else None
 
     def rates(y, *lid_shift):
-        return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y, leaves, *lid_shift)
+        return _eval_core(core_bc_mode, use_radio, t_nd, y, data, consts, *lid_shift)
 
     def product(vector):
         return jax.jvp(rates, (y_nd,), (vector,))[1]
 
-    data, phase_params, *_ = jax.tree.unflatten(layout[0], range(layout[0].num_leaves))
-    lid_stress, reach = _lid_stress(phase_params), _reach(phase_params)
-    lid = lid_stress and data[1].lid is not None
-    rows, columns, group = _local_support(core_bc_mode, y_nd.size, reach, lid_stress, lid)
+    def crust(y):
+        """Weights of the crust that ``_lid_apply`` holds, from the nondimensional state."""
+        entropy = (y * data[4] + data[7])[: lid.S_sol_cells.size]
+        return crust_weights(entropy - lid.S_sol_cells, jnp)[:-1]
+
+    rows, columns, group = _local_support(
+        core_bc_mode, y_nd.size, _reach(consts[0]), lid_stress, lid is not None
+    )
     seeds = (group == np.arange(group.max() + 1)[:, None]).astype(float)
     if lid_stress:
-        # the cells without the 4 other states, less the 2 basal faces and the top one
-        products, coupling = _lid_products(rates, y_nd, seeds, y_nd.size - 7 if lid else 0)
+        products, coupling = _lid_products(rates, y_nd, seeds, None if lid is None else crust)
         along_probe = product(probe)
     else:
         products = jax.vmap(product)(jnp.vstack([seeds, probe]))
