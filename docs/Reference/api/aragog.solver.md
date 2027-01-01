@@ -23,9 +23,10 @@ The solver checks the CMB closure of each `energy_balance`, `gradient` and `core
 - A `RuntimeError` is raised in place of the repeat when the refused attempt changed the start state.
 - `EntropySolver.cmb_ledger` is a dict with the terms of the last checked call: `r` and `bound` (J in `energy_balance` and `gradient`, K in `core_module`), `rel` (dimensionless: the term $\epsilon_\text{tab}$ of the [bound](../../Explanations/core_bc.md#ledger-check-of-the-cmb-closure)) and `excluded` (true when the check was skipped). After a kept repeat it also holds `repeat_of`, the terms and the `rtol` of the refused solve, and the solution has `cmb_ledger_repeat` set to `True`. After a repeat that is not kept it holds the refused terms with their `rtol`, and the terms of the repeat under `repeat` (None when its check did not run). It is `None` after a call that the check does not cover.
 
-Five more errors stop a call. After each one the solver holds the solution of the call start:
+Six more errors stop a call. After each one the solver holds the solution of the call start:
 
 - `aragog.solver.entropy_solver.AragogStepBoundError`, a `RuntimeError`, is raised when the CVODE steps of one call, summed over its segments and its repeat, go past `solver.max_steps_per_call` (default 500000). Its attributes `t_start`, `t_end` and `t_stop` (yr) give the call span and the stop time; `steps` and `bound` give the steps of the call and the bound ([when a CVODE call stalls](../../How-to/solver-method-tuning.md#when-a-cvode-call-stalls)).
+- The solver raises `RuntimeError` if [the surface balance](../../Explanations/surface_lid.md#the-surface-balance) requires more than 32 folds in one call.
 - `aragog.solver.entropy_solver.LostLidError`, a `RuntimeError`, is raised when [a thick crust is lost](../../Explanations/surface_lid.md#a-thick-crust-that-is-lost) under open melt. Its message gives the thickness (m) and the heat (J/m²) of the lid, the temperature change of the top cell and its limit (K), the width of the cell (m), the surface temperature (K) and the net loss (W/m²).
 - `aragog.solver.entropy_solver.PartialLidError`, a `RuntimeError`, is raised when a cold lid [opens only in part](../../Explanations/surface_lid.md#limits-of-the-open-part) and no profile holds its heat. Its message gives the stored heat and the miss (J/m²), the thickness (m), the base temperature (K), the cover and the shape of the lid. It is a subclass of `aragog.lid_balance.LidFluxError`, which a call raises for every other lid without a stable cover or a profile for its heat.
 - `aragog.solver.entropy_solver.LidRangeError`, also a subclass of `LidFluxError`, is raised when the surface of a call starts at or beyond a limit of [`open_surface_range`](../../Explanations/surface_lid.md#limits-of-the-open-part), or reaches it without a step in time. For a start beyond a limit its message gives the temperatures of the surface and of the atmosphere column (K).
@@ -47,7 +48,7 @@ With the [open part of the surface](../../Explanations/surface_lid.md#the-open-p
 
 | Name | Unit | Meaning |
 |------|------|---------|
-| `EntropySolver.solution.lid_events` | | One entry for each change between the 2 stable covers: the time (yr), the cover before and the cover after |
+| `EntropySolver.solution.lid_events` | | One entry for each detected change between the 2 stable covers: the time (yr), the cover before and the cover after |
 | `EntropySolver.solution.lid_surface_stop` | | True where the call ended at a limit of `open_surface_range`. Only a call with a live lid sets it |
 | `lid_weight_max` | 1 | Largest cover over the accepted states |
 | `lid_remnant_nodes` | 1 | Number of accepted states with a [cold remnant](../../Explanations/surface_lid.md#a-cold-remnant) |

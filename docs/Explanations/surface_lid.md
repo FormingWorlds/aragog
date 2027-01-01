@@ -99,7 +99,10 @@ For depth $z$ in m, conductivity $k$ in W/m/K and solidus temperature $T_{\rm so
 
 $$F_c = k\,dT_{\rm sol}/dz + \min(q_{\rm full}, q_v).$$
 
-Here $q_{\rm full}$ uses the whole temperature drop from the cell to the base. It vanishes at and below the solidus.
+The critical Rayleigh number `lid_ra_crit` sets the boundary layer flux $q_{\rm full}$ for the whole temperature drop from the cell to the base.
+This flux vanishes at and below the solidus.
+With `energy.convection = false`, the convective term in $F_c$ is zero.
+With `energy.conduction = false`, the term along the solidus is zero.
 Only part of this drop can drive flow when viscosity rises steeply as the rock cools.
 The limit $q_v$ uses the viscous temperature scale $T_v$ in K of Davaille & Jaupart (1993)[^cite-davaille1993], equations 19 and 21b.
 
@@ -215,7 +218,10 @@ with $S_\mathrm{liq}$ the liquidus entropy \[J/kg/K\], $S_f$ the entropy of the 
 
 **Why.** A coupled run gives the interior a flux that holds for a whole coupling step. A crust at the solidus takes up a flux difference with a small heat jump, so under a held flux a thin crust grows far past its steady thickness in one step. The atmosphere then returns a much smaller flux, the crust melts back, and the flux jumps from step to step.
 
-**What.** With `outer_boundary_condition = 4` and `lid_mush_base`, the caller sets `surface_temperature` to the surface temperature of the atmosphere before each call. The lid holds that surface through the call and loses
+**What.** The held surface and its flux cap apply only when the 4 open-part settings are absent.
+With all 4 set, the solver uses [the surface balance](#the-surface-balance) and ignores `lid_surface_flux_cap` and `lid_surface_flux_slope`.
+
+With `outer_boundary_condition = 4` and `lid_mush_base`, the caller sets `surface_temperature` to the surface temperature of the atmosphere before each call. The lid holds that surface through the call and loses
 
 $$F_s = k\, (T_b - T_\mathrm{surf})\, \frac{f_s'(0)}{\delta},$$
 
@@ -264,6 +270,11 @@ $$G_\mathrm{eff}(w) = \frac{G F'}{F' + w G_l + (1 - w) G}.$$
 ### Two stable covers for one melt
 
 The cover depends on $T_s$, because a colder surface allows a thicker steady lid. More cover lets less heat through, which cools the surface further. The same melt can therefore have 2 stable covers, one nearly open and one nearly closed. Within a call the solver follows one of the 2 as the melt changes. Where that cover ends, at a *fold*, the solver changes to the other. The thickness and the heat of the lid stay the same at this change. The log gives the time (yr), the cover before and the cover after.
+
+The solver detects a fold from a change of sign in the stability margin.
+If one step spans the whole interval of negative margin, the solver can miss the fold.
+When only one stable cover remains at the end of the step, the solver finds that cover but records no event.
+If 2 stable covers appear again, the solver can follow the old branch.
 
 At the start of a call each possible cover has its own surface temperature and lid profile. The solver compares them by these tests, in this order:
 
