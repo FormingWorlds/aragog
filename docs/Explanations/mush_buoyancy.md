@@ -92,10 +92,15 @@ The ages refer to the first downward crossing of each global melt fraction.
 The numbers are the change in the time to reach the given melt fraction, `"local"` relative to `"mean"`, with a grey surface flux. The largest change at 1 Earth mass is -8.7 %, near 4 % melt, where the melt fraction falls slowly with time.
 
 **With an atmosphere that limits the heat loss** we compare two planets of about 0.7 and 8 Earth masses coupled to a radiative-convective atmosphere.
-At 5 % and 2 % melt the ages from linear interpolation differ by less than 0.1 %.
-These differences are smaller than the time between stored rows.
-The runs do not resolve a change in age at either melt fraction. The stored rows limit the change to between -1.2 % and +0.8 %.
-Near 8.5 % melt the interpolated age of the smaller planet decreases by up to 2.2 %.
+For each planet we compare the age under `"local"` with the age under `"mean"`.
+We assume that the first pair of stored states on opposite sides of each melt fraction contains the first descent through that value.
+At 5 % and 2 % melt the interpolated ages differ by less than 0.1 %.
+The time differences are smaller than the intervals between stored states.
+All 4 ranges include zero and together span -1.2 % to +0.8 %.
+
+At 8.53 % melt the smaller planet reaches this state earlier under `"local"`.
+Linear interpolation gives a decrease of 2.2 %.
+The stored states bound the decrease between 0.6 % and 2.8 %.
 
 We expect a planet that loses its atmosphere while some melt is left to lie between these cases, because its last melt freezes under a bare surface.
 
