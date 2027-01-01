@@ -54,6 +54,47 @@ All filled symbols must lie on or to the left of the dashed line.
     - Test id: `tests/test_cvode_jax_local.py::test_grouped_mantle_rates_against_reverse_mode`.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_local.py -m reference_pinned --validation-plots`.
 
+## The Jacobian with the lid stress law
+
+**Why this check exists.** A cold, stiff layer, the lid, can form at the top of a solid mantle, and its [stress law](../Explanations/jax_jacobian_factory.md#the-lid-stress-law) ties every rate to the whole mantle through 7 numbers.
+With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, Aragog builds the Jacobian from 2 terms: the effect of the few states that a rate uses directly, and the effect of the 7 numbers.
+If a term misses a dependence, CVODE gets a wrong matrix.
+
+**What it tests.** The test compares this grouped matrix with a reference matrix on a mesh of 80 cells with the `core_module` core boundary.
+Melt separates from the crystals and mixes with them, and the lid yields at a low stress.
+It uses the 6 entropy profiles of the case above and 2 profiles with a cold top:
+
+- `yielding`: a solid mantle that convects below a cold lid, and this lid yields.
+- `hot`: a lid on a partly molten mantle.
+
+The heat sources are off in this case; a second test on 10 cells has them on.
+
+**How we know the right answer.** Forward differentiation of the same rates by 1 state at a time gives each column of the matrix without groups and without the split into 2 terms.
+Both calculations share the same physical laws.
+
+**Why it matters.** A wrong derivative can slow the Newton iteration.
+With the JAX functions, `core_module` runs with the lid stress law and `lid_base_mode = "rheological"` use this matrix, unless a mesh of fewer than 3 cells, a sub-grid lid or a stratified core selects the dense one.
+
+![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian.svg#only-light)
+![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian_dark.svg#only-dark)
+
+**How to read the plot.** Each row of the plot represents one entropy profile.
+Filled symbols show the grouped matrix.
+Hollow symbols show the matrix without the effect of the 7 numbers.
+For each row of the matrix, the test divides the largest error by the largest absolute reference entry of that row.
+The horizontal axis is the largest of these ratios over all rows, without a unit.
+An error below $10^{-10}$ is drawn at $10^{-10}$.
+All filled symbols must lie on or to the left of the dashed line, the limit of $10^{-9}$.
+A hollow symbol far to the right shows that the 7 numbers matter for this profile, and the test requires more than 0.1 for `yielding`.
+They have almost no effect in `molten` and `front`, whose interior has the viscosity of the melt, and in `solid`, where the law gives the convection almost no weight.
+
+??? info "Test details"
+    - Reference: the full forward derivative of the nondimensional rates, computed with `jax.jacfwd`.
+    - Tolerance: $10^{-9}$ of the largest absolute reference entry in each row. A zero row must match exactly.
+    - Test id: `tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative`.
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -m reference_pinned --validation-plots`.
+    - Test with heat sources: `tests/test_cvode_jax_lid_stress.py::test_internal_heating_keeps_the_full_jacobian` has the same reference and tolerance on 10 cells, with tidal and radiogenic heating of about $10^{-11}$ W/kg each. Its command is `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -k internal_heating`.
+
 ## Local entropy limits
 
 **Why this check exists.** Outside the valid temperature range, a table can repeat its last valid temperature.

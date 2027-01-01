@@ -9,6 +9,7 @@ gives the dense matrix for that call only.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import itertools
 import logging
@@ -126,15 +127,15 @@ def _states(mode, n=10):
     return {k: np.array([*s, *core]) / scale for k, (s, _) in _columns(n).items()}
 
 
-def _dense(mode, rhs, radio=False):
-    """``jax.jacrev`` of the nondimensional rates with the inputs of the factory of ``rhs``, as a
-    function of the state and the nondimensional time."""
+def _dense(mode, rhs, radio=False, derivative=jax.jacrev):
+    """The full ``derivative`` of the nondimensional rates with the inputs of the factory of
+    ``rhs``, as a function of the state and the nondimensional time."""
     data, consts = rhs.program_args
 
     def rates(y, t, data):
         return cj._eval_core(mode, radio, t, y, data, consts)
 
-    program = jax.jit(jax.jacrev(rates))
+    program = jax.jit(derivative(rates))
     return lambda y, t=0.5: np.asarray(program(y, t, data))
 
 
@@ -386,8 +387,12 @@ def test_nonlocal_factory_selects_dense_before_the_first_call(case, caplog):
             core_module_q_radio=args[7],
         )
     else:
-        creep = SolidRheologyParams(enabled=True, stress_closure_mode='lid')
-        _, jac, info = _build('energy_balance', PhaseParams(rheology=creep))
+        law = SolidRheologyParams(enabled=True, stress_closure_mode='lid')
+        creep = PhaseParams(rheology=law)
+        fixed = PhaseParams(rheology=dataclasses.replace(law, lid_base_mode='fixed'))
+        assert not _build('quasi_steady', creep)[2]['local_jac']
+        assert not _build('core_module', fixed)[2]['local_jac']
+        _, jac, info = _build('energy_balance', creep)
         y = _states('energy_balance')['solid']
     assert not info['local_jac']
     before = cj._TRACE_COUNTERS['jac']

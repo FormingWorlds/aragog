@@ -106,6 +106,10 @@ SOLIDUS_MELT_FRACTION_WIDTH: float = 0.002
 # Soft-maximum smoothing scale [m/s] (~0.1 mm/yr) for the upper-mantle velocity diagnostic v_i.
 SOFTMAX_VELOCITY_SCALE: float = 3.17e-12
 
+# The numbers of the lid state that the viscosity and the mixing length of every face take from
+# the whole profile: 1, K, K, 1, Pa, Pa, Pa s. `_held_lid` in jax/phase.py holds them.
+LID_SHARED = ('theta', 'dT_rh', 'T_lid_iso', 'w_active', 'tau_d_lid', 'tau_y_lid', 'eta_i')
+
 
 def _smooth_max(v: Any, xp: Any = np, *, mask: Any | None = None) -> Any:
     """Boltzmann-weighted smooth maximum with scale ``SMOOTH_MAX_REL_WIDTH * rms(v)``."""
@@ -522,6 +526,93 @@ def compute_stagnant_lid_state(
     )
 
 
+def _interior_and_lid_weights(
+    T: FloatOrArray,
+    phi: FloatOrArray,
+    T_sol_arr: FloatOrArray | None,
+    dT_rh: FloatOrArray,
+    T_lid_iso: FloatOrArray,
+    w_active: FloatOrArray,
+    params: Any,
+    phi_rheo: float,
+    phi_width: float,
+    xp: Any = np,
+    *,
+    flux_fraction: FloatOrArray | None = None,
+    zero_or_nan: FloatOrArray = 0.0,
+) -> tuple[FloatOrArray, FloatOrArray]:
+    """Weights of the convecting interior and of the lid at each node.
+
+    A node belongs to the interior where it is hotter than the lid base or the solidus, or
+    where it holds melt.
+
+    Parameters
+    ----------
+    T, phi, T_sol_arr : array_like
+        Temperature [K], melt fraction and solidus temperature [K] (or None) of the nodes.
+    dT_rh, T_lid_iso, w_active : float
+        The numbers of ``LID_SHARED`` with these names.
+    params : SolidRheologyParams
+        Settings of the solid rheology.
+    phi_rheo, phi_width : float
+        Melt fraction of the rheological transition and its width.
+    xp : module
+        ``numpy`` or ``jax.numpy``.
+    flux_fraction : array_like or None
+        Convective fraction of the heat flux, needed for ``lid_base_mode = 'fixed'`` only.
+    zero_or_nan : float
+        NaN for invalid inputs, else 0.
+
+    Returns
+    -------
+    w_interior : ndarray
+        Weight of the interior, from which the lid base follows.
+    w_lid : ndarray
+        Lid mask of the stress closure: 0 without convection, and with a narrower transition.
+
+    Raises
+    ------
+    ValueError
+        For ``lid_base_mode = 'fixed'`` without ``flux_fraction``.
+    """
+    gradT_abs = xp.sqrt(xp.gradient(T) ** 2 + 1.0e-30)
+    scale = params.lid_mask_width_cells * _softmax2(gradT_abs, 1.0, SCALE_FLOOR_WIDTH, xp)
+    scale_cap = params.lid_mask_width_cells * _softmax2(dT_rh, 1.0, SCALE_FLOOR_WIDTH, xp)
+    scale_mask = _softmin2(scale, scale_cap, SCALE_MASK_REL_WIDTH * scale_cap, xp)
+
+    w_hot_iso = 0.5 * (1.0 + xp.tanh((T - T_lid_iso) / scale))
+    w_hot_iso_mask = 0.5 * (1.0 + xp.tanh((T - T_lid_iso) / scale_mask))
+    if params.lid_base_mode == 'fixed':
+        if flux_fraction is None:
+            raise ValueError("lid_base_mode = 'fixed' needs the flux fraction of the nodes")
+        f_thresh = params.interior_flux_fraction
+        w_nonconv = 1.0 - _melt_ramp(flux_fraction, f_thresh, 0.2 * f_thresh, xp, compact=True)
+        w_hot_iso = 1.0 - (1.0 - w_hot_iso) * w_nonconv
+        w_hot_iso_mask = 1.0 - (1.0 - w_hot_iso_mask) * w_nonconv
+    w_sol_phi = _melt_ramp(
+        phi,
+        SOLIDUS_MELT_FRACTION_THRESHOLD,
+        SOLIDUS_MELT_FRACTION_WIDTH,
+        xp,
+        compact=True,
+    )
+    if T_sol_arr is not None:
+        w_sol_T = 0.5 * (1.0 + xp.tanh((T - T_sol_arr) / scale))
+        w_sol_T_mask = 0.5 * (1.0 + xp.tanh((T - T_sol_arr) / scale_mask))
+        w_hot_sol = xp.maximum(w_sol_T, w_sol_phi)
+        w_hot_sol_mask = xp.maximum(w_sol_T_mask, w_sol_phi)
+    else:
+        w_hot_sol = w_sol_phi
+        w_hot_sol_mask = w_sol_phi
+    w_hot_phi = _melt_ramp(phi, phi_rheo, phi_width, xp, compact=False)
+
+    w_interior = xp.maximum(xp.maximum(w_hot_iso, w_hot_sol), w_hot_phi) + zero_or_nan
+    w_interior_mask = (
+        xp.maximum(xp.maximum(w_hot_iso_mask, w_hot_sol_mask), w_hot_phi) + zero_or_nan
+    )
+    return w_interior, (1.0 - w_interior_mask) * w_active
+
+
 def _compute_stagnant_lid_state_core(
     radii: FloatOrArray,
     temperature: FloatOrArray,
@@ -755,41 +846,20 @@ def _compute_stagnant_lid_state_core(
     else:
         T_lid_iso = T_i - params.lid_contrast_coeff * dT_rh
 
-    gradT_abs = xp.sqrt(xp.gradient(T) ** 2 + 1.0e-30)
-    scale = params.lid_mask_width_cells * _softmax2(gradT_abs, 1.0, SCALE_FLOOR_WIDTH, xp)
-    scale_cap = params.lid_mask_width_cells * _softmax2(dT_rh, 1.0, SCALE_FLOOR_WIDTH, xp)
-    scale_mask = _softmin2(scale, scale_cap, SCALE_MASK_REL_WIDTH * scale_cap, xp)
-
-    w_hot_iso = 0.5 * (1.0 + xp.tanh((T - T_lid_iso) / scale))
-    w_hot_iso_mask = 0.5 * (1.0 + xp.tanh((T - T_lid_iso) / scale_mask))
-    if params.lid_base_mode == 'fixed':
-        f_thresh = params.interior_flux_fraction
-        w_nonconv = 1.0 - _melt_ramp(f, f_thresh, 0.2 * f_thresh, xp, compact=True)
-        w_hot_iso = 1.0 - (1.0 - w_hot_iso) * w_nonconv
-        w_hot_iso_mask = 1.0 - (1.0 - w_hot_iso_mask) * w_nonconv
-    w_sol_phi = _melt_ramp(
+    w_interior, w_lid = _interior_and_lid_weights(
+        T,
         phi,
-        SOLIDUS_MELT_FRACTION_THRESHOLD,
-        SOLIDUS_MELT_FRACTION_WIDTH,
+        T_sol_arr,
+        dT_rh,
+        T_lid_iso,
+        w_active,
+        params,
+        phi_rheo,
+        phi_width,
         xp,
-        compact=True,
+        flux_fraction=f,
+        zero_or_nan=zero_or_nan,
     )
-    if T_sol_arr is not None:
-        w_sol_T = 0.5 * (1.0 + xp.tanh((T - T_sol_arr) / scale))
-        w_sol_T_mask = 0.5 * (1.0 + xp.tanh((T - T_sol_arr) / scale_mask))
-        w_hot_sol = xp.maximum(w_sol_T, w_sol_phi)
-        w_hot_sol_mask = xp.maximum(w_sol_T_mask, w_sol_phi)
-    else:
-        w_hot_sol = w_sol_phi
-        w_hot_sol_mask = w_sol_phi
-    w_hot_phi = _melt_ramp(phi, phi_rheo, phi_width, xp, compact=False)
-
-    w_interior = xp.maximum(xp.maximum(w_hot_iso, w_hot_sol), w_hot_phi) + zero_or_nan
-    w_interior_mask = (
-        xp.maximum(xp.maximum(w_hot_iso_mask, w_hot_sol_mask), w_hot_phi) + zero_or_nan
-    )
-    w_lid = (1.0 - w_interior_mask) * w_active
-
     W_base_tilde = _boundary_weights(w_interior, xp)[0]
 
     r_lid_base = xp.sum(W_base_tilde * r)

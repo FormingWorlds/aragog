@@ -328,6 +328,7 @@ class RhsParts(NamedTuple):
     heat_flux: jax.Array
     phase_stag: PhaseProperties
     lid: tuple | None = None  # (V_fluid, ddelta, dE, H_f, m_lid, w) with the lid [SI]
+    lid_shared: jax.Array | None = None  # of ``FluxOutput``
 
 
 class StepPowersAux(NamedTuple):
@@ -1010,9 +1011,11 @@ def dSdt_core_module(
     return _dSdt_core_module_parts(t, state_ext, args).rate
 
 
-def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsParts:
+def _dSdt_core_module_parts(
+    t: float, state_ext: jax.Array, args: tuple, lid_shift=None
+) -> RhsParts:
     """Rate, heat flux and staggered phase of ``dSdt_core_module``; ``heat_flux[0]`` is the
-    boundary-layer flux."""
+    boundary-layer flux. ``lid_shift`` goes to :func:`~aragog.jax.phase.compute_fluxes`."""
     from aragog.core.boundary_layer import cmb_boundary_layer_flux
 
     eos, params, mesh, bc, heating_static, H_radio_fn = args[:6]
@@ -1045,6 +1048,7 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
         heating,
         S_basic_cmb_override=S_basic_cmb,
         dSdr_cmb_override=dSdr_cmb,
+        lid_shift=lid_shift,
         **_surface_overrides(bc),
     )
     heat_flux = flux_out.heat_flux
@@ -1141,6 +1145,7 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
         heat_flux=heat_flux,
         phase_stag=phase_stag,
         lid=lid_terms,
+        lid_shared=flux_out.lid_shared,
     )
 
 

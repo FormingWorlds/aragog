@@ -45,10 +45,16 @@ from aragog.rheology import (
     merge_rheology as merge_rheology,
 )
 from aragog.rheology_lid import (
+    LID_SHARED as LID_SHARED,
+)
+from aragog.rheology_lid import (
     _compute_effective_viscosity_core as _compute_effective_viscosity_core,
 )
 from aragog.rheology_lid import (
     _compute_stagnant_lid_state_core as _compute_stagnant_lid_state_core,
+)
+from aragog.rheology_lid import (
+    _interior_and_lid_weights as _interior_and_lid_weights,
 )
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
