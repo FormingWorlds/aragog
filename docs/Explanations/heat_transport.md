@@ -23,6 +23,8 @@ The pressure gradient is the configured profile (Adams-Williamson or external me
 
 Inside a mush, the conductivity $k$ is the blend of `phase_solid.thermal_conductivity` and `phase_liquid.thermal_conductivity` with the melt fraction. Next to a phase boundary, the [smoothing weight](two_phase_flow.md#phase-boundary-smoothing) blends this value with the conductivity of the pure phase.
 
+In a mush, the [buoyancy law](mush_buoyancy.md) sets the adiabatic part of this flux. The factor $T/c_p$ multiplying the entropy gradient uses the heat capacity for energy storage in both laws.
+
 ## Convection (mixing-length theory)
 
 Convection is parameterised as eddy diffusion of entropy:
@@ -57,6 +59,8 @@ $D = 10^{-6}$ sits between the gradients of a liquid layer and of a mush. In one
 In the band $0 \le \partial S/\partial r < D$ the flux is $-\rho T \kappa_h^\mathrm{floor}(\phi)\, \partial S/\partial r$, downward and at most $\rho T \kappa_h^\mathrm{floor} D$, about $2 \times 10^2$ W m$^{-2}$ for $\rho T = 2 \times 10^7$ kg K m$^{-3}$, `kappah_floor` = 10 m$^2$ s$^{-1}$ and $D = 10^{-6}$. Where $(\partial T/\partial P)_S > 0$, the temperature still falls upward in the band (the superadiabatic part $(T/c_p)\,D$ is far below the adiabatic gradient), so this flux runs against the temperature gradient and lowers the total entropy; the bound above limits that term. The flux drops to zero at $D$, a jump of at most the same size, and the flux law is anti-diffusive at that point: a stable gradient close to $D$ is pushed away from $D$. For a positive `eddy_diffusivity_chemical`, the chemical eddy diffusivity $\kappa_c$ is built from the mixing-length value, which is zero in the band, so the [mixing flux](#chemical-mixing-of-melt-fraction) does not act there (a negative value sets $\kappa_c$ on every node; a [residual drive on the NumPy path](../Validation/numerics.md#the-numpy-and-jax-right-hand-sides-inside-the-switch) is of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush). For a positive `eddy_diffusivity_chemical` and $D > 0$ the mixing flux of a mush jumps at $\partial S/\partial r = 0$; a [Known limit of the Validation page](../Validation/mixing_flux.md#a-moving-front-under-the-mixing-length-eddy-diffusivity) gives its size on a test state. At the CMB basic node the [rule of that node](#eddy-diffusivity-at-the-cmb-node) applies. With `quasi_steady` $F_\mathrm{cmb}$ follows the total flux of the node above (its floor jump at $D$, and for a positive `eddy_diffusivity_chemical` its mixing-flux jump at 0 in a mush), scaled by the split of heat capacity between the core and the first cell; with `core_module` and `bower2018` the core model sets $F_\mathrm{cmb}$.
 
 ### Eddy diffusivity
+
+In both speeds below, $c_p$ denotes the heat capacity for flow. In the [local law](mush_buoyancy.md) this uses the cell temperature and $\alpha$ uses the specific volume contrast.
 
 $\kappa_h$ is the product of a mixing length $l(r)$ and a regime-dependent velocity scale. Following Abe (1993)[^cite-abe1993], Aragog blends the viscous and inviscid limits via a $\tanh$ on the cell Reynolds number:
 

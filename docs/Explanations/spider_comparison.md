@@ -79,6 +79,10 @@ They differ in 2 cases:
 
 At the same net heating and temperature, the rates $\partial S/\partial t$ of the 2 codes then differ by the ratio of the 2 masses, so a comparison of the 2 codes must use the same mass or state this difference.
 
+### Buoyancy of a mush
+
+Use `mush_buoyancy = "mean"` with `cp_blend = "latent"` to compare the two-phase buoyancy with SPIDER. The [local law](mush_buoyancy.md) uses a volume contrast and evaluates the heat capacity for flow at the cell temperature.
+
 ### Convective threshold
 
 SPIDER switches convection on at $\partial S/\partial r = 0$ with a hard switch.

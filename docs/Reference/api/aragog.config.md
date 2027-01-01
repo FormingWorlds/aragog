@@ -38,6 +38,8 @@ The facade returns a `Parameters` dataclass tree from the legacy `aragog.parser`
 
 ## Phases (single and mixed)
 
+`MixedPhaseConfig.mush_buoyancy` selects [the buoyancy law](../../Explanations/mush_buoyancy.md). See the [allowed combinations](../../How-to/configuration.md#phase_mixed).
+
 ::: aragog.config.phases.PhaseConfig
 
 ::: aragog.config.phases.MixedPhaseConfig

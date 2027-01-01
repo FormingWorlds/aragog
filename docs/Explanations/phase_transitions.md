@@ -108,6 +108,8 @@ and the heat capacity follows from $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ along
 
 The latent-blend mode tracks SPIDER's internal `cp_s` to within a few percent along the mushy trajectory, while the linear blend can underestimate by up to a factor of six in the deep mushy zone.
 
+This table gives the heat capacity for energy storage. The [local buoyancy law](mush_buoyancy.md) uses the cell temperature in place of the midpoint temperature for convection and the adiabat.
+
 ## Thermal expansivity of a single phase
 
 The thermal expansivity $\alpha$ is the relative change of volume per kelvin at fixed pressure. It sets the buoyancy in the convective heat flux and the adiabatic temperature gradient, so every heat flux of the mantle depends on it.
@@ -124,7 +126,7 @@ with $\rho$ in kg m$^{-3}$, $c_p$ in J kg$^{-1}$ K$^{-1}$, $(\partial T/\partial
 
 **The `thermal_exp` files.** A table directory can also carry `thermal_exp_solid.dat` and `thermal_exp_melt.dat`. `EntropyEOS` loads them when they are present and keeps them with the other tables, but no part of the solver reads them. The consistency check of the tables (`aragog.eos.consistency`) compares them with the identity of the other tables, on tables that its caller loads. On the SPIDER test tables, at the solid and melt states of the validation case, the table values differ from the identity by up to $7.9 \times 10^{-4}$ relative.
 
-**Why it matters for a comparison with SPIDER.** SPIDER reads the `thermal_exp` tables for its single-phase expansivity. A run of Aragog and a run of SPIDER on the same tables therefore differ in $\alpha$ outside the mushy zone, and inside it within about one blend width of the solidus and the liquidus, where the single-phase value enters the blend with a weight up to $\tfrac{1}{2}$. Over the table nodes of the SPIDER test tables, relative to the identity value, the gap is up to $1.3 \times 10^{-3}$ in the solid and $7.2 \times 10^{-4}$ in the melt below 5000 K; over the melt nodes above the liquidus at higher temperatures it reaches $6.3 \times 10^{-2}$. Under `cp_blend = "latent"` the two-phase value of the mushy zone is the same in both codes.
+**Why it matters for a comparison with SPIDER.** SPIDER reads the `thermal_exp` tables for its single-phase expansivity. A run of Aragog and a run of SPIDER on the same tables therefore differ in $\alpha$ outside the mushy zone, and inside it within about one blend width of the solidus and the liquidus, where the single-phase value enters the blend with a weight up to $\tfrac{1}{2}$. Over the table nodes of the SPIDER test tables, relative to the identity value, the gap is up to $1.3 \times 10^{-3}$ in the solid and $7.2 \times 10^{-4}$ in the melt below 5000 K; over the melt nodes above the liquidus at higher temperatures it reaches $6.3 \times 10^{-2}$. The two-phase expansivity matches the SPIDER formula for `cp_blend = "latent"` with `mush_buoyancy = "mean"`.
 
 Limits:
 

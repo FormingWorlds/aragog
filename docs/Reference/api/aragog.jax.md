@@ -13,6 +13,8 @@ For when and why to opt into the JAX path, see [CVODE and JAX-derived Jacobians]
 | [`aragog.jax.solver`](#aragogjaxsolver) | `BoundaryParams`, `SolveResult` and the rates that JAX differentiates. CVODE uses both the rates and their Jacobian. |
 | [`aragog.jax.nondim`](#aragogjaxnondim) | `NonDimScales`. Reference scales used to non-dimensionalise state and time before passing them to the integrator. |
 
+`PhaseParams.mush_buoyancy` is a static choice of [buoyancy law](../../Explanations/mush_buoyancy.md). Use `PhaseParams.from_parameters` to pass the solver settings to JAX. The solver rejects a compiled right-hand side with a different law. A right-hand side without a declared law counts as `"mean"`.
+
 ## `aragog.jax.eos`
 
 JAX-traceable P-S equation of state. Loads SPIDER-format two-phase tables and provides `temperature`, `density`, `melt_fraction`, and the latent-heat / phase-boundary derivatives via `jax.jit`-compatible bilinear interpolation.

@@ -250,6 +250,8 @@ The value of $T_i$ has the same limit, because the selector places $T_i$ at the 
 
 ## 4. Convective Driving Stress
 
+In partially molten rock, the stress calculation uses the [chosen expansivity](mush_buoyancy.md). Its thermal diffusivity uses the heat capacity for energy storage.
+
 Flow below the lid exerts a shear stress on its base. This is the driving stress. It equals a viscosity times a velocity gradient, so the code needs the interior viscosity and the convective velocity. `compute_stagnant_lid_state` uses the scaling of Foley and Bercovici (2014)[^cite-foley2014], eqs. 26 and 28, pp. 586-588:
 
 $$

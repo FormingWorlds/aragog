@@ -117,6 +117,7 @@ melt_viscosity = "constant"        # "constant" or "mgsio3"
 separation_viscosity = "melt"      # "melt" or "mixture"
 separation_buoyancy = "mixture"    # "mixture" or "solid"
 cp_blend = "latent"                # "latent" or "linear"
+mush_buoyancy = "mean"             # "mean" or "local"
 const_properties = false
 
 [radionuclide_K40]
@@ -321,6 +322,7 @@ Mixed-phase (mushy) parameters and the optional constant-properties analytical m
 | `melt_viscosity` | str | `"constant"` | Viscosity of the melt: `"constant"` takes `viscosity` of `[phase_liquid]`, `"mgsio3"` a law in temperature and pressure for liquid MgSiO$_3$ ([The viscosity of the melt](../Explanations/melt_viscosity.md)). The law is refused with `const_properties = true` |
 | `separation_viscosity` | str | `"melt"` | Drag viscosity in $v_\mathrm{rel} = (\rho_s - \rho_l) g F(\phi)/\eta$: `"melt"` (viscosity of the melt, set by `melt_viscosity`; SPIDER parity with `"constant"`) keeps separation active below `phi_rheo`, which collapses the CMB temperature in coupled caps-off runs; `"mixture"` (rheological-transition-blended bulk viscosity) locks separation up below `phi_rheo` and avoids that collapse, which is why PROTEUS defaults to `"mixture"` |
 | `separation_buoyancy` | str | `"mixture"` | Buoyancy reference of the separation mobility $F(\phi)$: `"mixture"` (McKenzie (1984)[^cite-mckenzie1984]) multiplies the Blake-Kozeny-Carman and Rumpf-Gupte terms by $(1-\phi)$, and the Stokes term keeps the plain contrast, as under `"solid"` (dilute limit); `"solid"` (Abe (1995)[^cite-abe1995], SPIDER) uses no factor. The Abe benchmarks and the SPIDER parity runs use `"solid"` |
+| `mush_buoyancy` | str | `"mean"` | [Buoyancy of a mush](../Explanations/mush_buoyancy.md). `"mean"` uses the mean temperature of the phase boundaries in the heat capacity for flow. `"local"` uses the local temperature and the volume contrast. It requires `cp_blend = "latent"` and `const_properties = false`. |
 | `cp_blend` | str | `"latent"` | `"latent"` (SPIDER parity) or `"linear"` for the mushy $C_p$ rule |
 | `const_properties` | bool | false | Enable the analytic constant-properties path (no EOS tables needed) |
 | `const_rho` | kg/m³ | 4000 | Constant density when `const_properties = true` |

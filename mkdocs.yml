@@ -47,6 +47,7 @@ nav:
       - The eddy diffusivity at the CMB node: Tutorials/cmb_eddy_diffusivity.md
       - The switch of the mixing-length law: Tutorials/mlt_switch.md
       - The gradient of a heated mush: Tutorials/mush_heat_flux.md
+      - Buoyancy of a mush: Tutorials/mush_buoyancy.md
       - The mixing flux at a melting front: Tutorials/mixing_flux.md
       - The viscosity of a magma ocean: Tutorials/melt_viscosity.md
       - Crystals that settle in a magma ocean: Tutorials/separation_flux.md
@@ -64,6 +65,7 @@ nav:
           - Mixing-length theory: Explanations/mixing_length.md
           - Solid-state convection: Explanations/solid_state_convection.md
           - The heat flux of a mush: Explanations/mush_heat_flux.md
+          - Buoyancy of a mush: Explanations/mush_buoyancy.md
           - Two-phase flow: Explanations/two_phase_flow.md
           - Settling of crystals: Explanations/separation_flux.md
           - Phase transitions: Explanations/phase_transitions.md
@@ -96,6 +98,7 @@ nav:
       - Phase transitions: Validation/phase_transitions.md
       - Viscosity of the melt: Validation/melt_viscosity.md
       - Heat flux of a mush: Validation/mush_heat_flux.md
+      - Buoyancy of a mush: Validation/mush_buoyancy.md
       - Mixing flux: Validation/mixing_flux.md
       - Separation flux: Validation/separation_flux.md
       - Numerics: Validation/numerics.md

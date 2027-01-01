@@ -17,6 +17,12 @@ For the file format expected by `EntropyEOS`, see [Reference: data](../data.md).
 
 ::: aragog.eos
 
+## Buoyancy of a mixture
+
+`EntropyPhaseEvaluator.flow_heat_capacity()` supplies the heat capacity for convection and the adiabat (J/kg/K). `heat_capacity()` supplies the heat capacity for energy storage in the same units. The [local law](../../Explanations/mush_buoyancy.md) can give different values in the same cell.
+
+::: aragog.eos.mush
+
 ::: aragog.eos.consistency
 
 ::: aragog.eos.domain

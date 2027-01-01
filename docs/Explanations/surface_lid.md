@@ -68,6 +68,8 @@ with $A_\mathrm{in}$ and $A$ the areas of the lower and upper faces of the cell.
 
 **Why it matters.** $F_K$ scales with $\kappa_\mathrm{floor}$, and the fine mesh it reproduces scales with it too. The lid therefore follows a mesh solution that depends on the floor. This does not test the floor as physics: the floor is a numerical setting in the mush, not a measured transport law. A run with a molten start and the solid rheology without this setting keeps the base of the previous section, so set it for such a run.
 
+The convective flux $q_\mathrm{conv}$ uses the [expansivity of the mush](mush_buoyancy.md) in the top fluid cell. Its thermal diffusivity uses the heat capacity for energy storage.
+
 ### The lid under an atmosphere
 
 **Why.** A coupled run gives the interior a flux that holds for a whole coupling step. A crust at the solidus takes up a flux difference with a small heat jump, so under a held flux a thin crust grows far past its steady thickness in one step. The atmosphere then returns a much smaller flux, the crust melts back, and the flux jumps from step to step.
