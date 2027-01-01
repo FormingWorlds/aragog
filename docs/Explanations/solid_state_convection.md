@@ -250,8 +250,6 @@ The value of $T_i$ has the same limit, because the selector places $T_i$ at the 
 
 ## 4. Convective Driving Stress
 
-In partially molten rock, the stress calculation uses the [chosen expansivity](mush_buoyancy.md). Its thermal diffusivity uses the heat capacity for energy storage.
-
 Flow below the lid exerts a shear stress on its base. This is the driving stress. It equals a viscosity times a velocity gradient, so the code needs the interior viscosity and the convective velocity. `compute_stagnant_lid_state` uses the scaling of Foley and Bercovici (2014)[^cite-foley2014], eqs. 26 and 28, pp. 586-588:
 
 $$
@@ -279,6 +277,9 @@ Here $C_4 = 0.125$ is an empirical prefactor (Foley and Bercovici, 2014[^cite-fo
 $$
 \mathrm{Ra}_\text{eff} = \frac{\rho_i g_i \alpha_i (T_i - T_\text{surf}) d^3}{\kappa_i \mu_i}
 $$
+
+In a mush, the expansivity $\alpha_i$ follows [`mush_buoyancy`](mush_buoyancy.md).
+The diffusivity $\kappa_i$ uses the same heat capacity as conduction.
 
 Both $\mathrm{Ra}_\text{eff}$ and $\theta$ scale linearly with the temperature drop $\Delta T = T_i - T_\text{surf}$. The ratio $\mathrm{Ra}_\text{eff} a_\text{rh} / \theta$ is therefore proportional to $a_\text{rh} \Delta T_\text{rh}$, and the surface temperature cancels in it.
 

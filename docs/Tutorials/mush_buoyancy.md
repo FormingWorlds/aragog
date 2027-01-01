@@ -1,8 +1,8 @@
 # Compare buoyancy at three melt fractions
 
-Measure how much a parcel expands when its entropy increases at fixed pressure.
-At half melt the two laws use the same temperature in the heat capacity for flow.
-Measurements on both sides of half melt show what changes when the temperature differs.
+Calculate how much a parcel expands when its entropy increases at fixed pressure.
+At half melt the two laws, `"mean"` (default) and `"local"`, use the same temperature in the heat capacity for flow.
+Calculations on both sides of half melt show what changes when the temperature differs.
 
 Use a clone of Aragog with the [test tables](../Reference/data.md) in `ARAGOG_TEST_EOS_DIR`.
 Run the Python blocks in one session from the repository root.
@@ -32,6 +32,8 @@ entropy = solid + fraction * span  # J/kg/K
 
 Use the phase evaluator directly to study the mixture without any contribution from the pure phases.
 The gravitational acceleration is 10 m/s². It does not enter the fractional change of volume.
+The model uses $a/\rho$ for the adiabatic temperature gradient in pressure.
+Multiply `dTdPs()` (K/Pa) by the density $\rho$ (kg/m³) to obtain the buoyancy coefficient $a$ (kg K/J).
 
 ```python
 products = {}
@@ -73,6 +75,6 @@ assert not np.allclose(products['mean'], slope, rtol=0.01, atol=0)
 ```
 
 To use the same choice in a mantle run, set `mush_buoyancy = "local"` under `[phase_mixed]` in the [configuration](../How-to/configuration.md#phase_mixed).
-Use the latent heat capacity and tabulated properties.
-The [derivation](../Explanations/mush_buoyancy.md) explains why the solver keeps a separate heat capacity for energy storage.
+Set `cp_blend = "latent"` and `const_properties = false`.
+The [derivation](../Explanations/mush_buoyancy.md) explains where the two heat capacities enter the heat flux.
 The [validation cases](../Validation/mush_buoyancy.md) extend the comparison to other pressures and to the heat flux.

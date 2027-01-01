@@ -4,7 +4,8 @@
 
 A mush is a mixture of crystals and melt.
 We check how much a parcel expands at fixed pressure and how steep an entropy gradient it needs to carry heat.
-We compare the solver with differences of tabulated volumes and with two analytical flow laws.
+We validate each calculation against a reference result.
+For the volume change we use a numerical derivative. For the heat flux we use two analytical flow laws.
 An error here changes the rate at which a magma ocean cools.
 Each case gives the physical reason for the check, the setup, the reference and the test limits.
 
@@ -14,7 +15,8 @@ Each case gives the physical reason for the check, the setup, the reference and 
 A linear density contrast can give the wrong buoyancy even if the mixture density itself is accurate.
 
 **What it tests.** At each of 17 pressures from 4 to 132 GPa we use 17 melt fractions from 0.1 to 99.9 %.
-We compare both NumPy and JAX with the same central difference.
+We compare both NumPy and JAX with the same central difference on the SPIDER test tables.
+Both calculations assume that specific volumes add. This comparison checks the implementation of that assumption.
 We test the coefficient for flow and the coefficient in the adiabatic temperature gradient.
 
 **How we know the right answer.** Specific volume $v$ (m³/kg) is the inverse of density $\rho$ (kg/m³).
@@ -28,8 +30,9 @@ Multiplying by the central density gives the [fractional volume derivative](../E
 ![Buoyancy coefficient against melt fraction at four pressures](../assets/validation/mush_volume_derivative_dark.svg#only-dark){ width="100%" }
 
 **How to read the plot.** The horizontal axis gives melt mass fraction.
-The vertical axis gives the fractional volume derivative in units of $10^{-6}$ kg K/J.
-The lines show the local law and circles mark volume differences at four pressures.
+The vertical axis gives the buoyancy coefficient $a=\alpha T/c_\mathrm{flow}$ in units of $10^{-6}$ kg K/J.
+Here $\alpha$ is the expansivity (1/K), $T$ the temperature (K) and $c_\mathrm{flow}$ the heat capacity for flow (J/kg/K).
+Lines show the local law. Circles show the central differences at four pressures.
 The circles must lie on the lines. The tolerance is too small to see.
 
 **Known limit.** The test isolates the mixture before the phase blend and removes the positive bound on expansivity.
@@ -45,7 +48,8 @@ At 4 GPa these tables give denser melt than solid, so the signed derivative is n
 
 **Why this check exists.** A phase calculation can give the right buoyancy while the speed calculation uses the wrong heat capacity.
 
-**What it tests.** We hold the melt fraction at 5, 50 or 90 % in independent layers at the interior faces of a [20-cell mantle](mush_heat_flux.md).
+**What it tests.** We treat the 19 interior faces of a [20-cell mantle](mush_heat_flux.md) as independent layers in the NumPy solver.
+We set the melt fraction to 5, 50 or 90 % in each layer.
 The dynamic viscosity is 10 Pa s. Only convection carries heat.
 The outward heat flow is the same at each radius and corresponds to a surface flux of $10^6$ W/m².
 We vary the radial entropy gradient at each face until the solver carries this flux.
@@ -53,7 +57,7 @@ We vary the radial entropy gradient at each face until the solver carries this f
 **How we know the right answer.** Write $G=-\partial S/\partial r$ for the positive slope magnitude (J/kg/K/m), with radius $r$ in m.
 Let $F$ be the local flux (W/m²), $T$ temperature (K), $g$ gravity (m/s²), $\ell$ the mixing length (m) and $a$ the fractional volume derivative.
 In free fall the heat flux grows as $G^{3/2}$.
-Solving for the slope gives
+The free-fall law of Zhang & Rogers (2022), equation B30 in the preprint, gives
 
 $$
 G=\left[\frac{16}{g a \ell^4}\left(\frac{F}{\rho T}\right)^2\right]^{1/3}.
@@ -68,7 +72,7 @@ We calculate $a$ from the densities and entropies at the two phase boundaries.
 
 **How to read the plot.** Both panels use pressure in GPa.
 Panel (a) shows slope magnitude in J/kg/K/m on a logarithmic scale.
-Circles mark alternate faces for the local law. Every face must agree with the analytical line for its melt fraction.
+Each colour denotes a melt fraction. Circles mark alternate faces for the local law. Every face must agree with the analytical line for its melt fraction.
 Panel (b) shows the percentage difference of the mean law from the analytical slope.
 At least one point away from half melt must miss the 1 % tolerance.
 
@@ -76,8 +80,9 @@ At least one point away from half melt must miss the 1 % tolerance.
 The layers do not form one steady entropy profile.
 
 ??? info "Test details"
+    - Tables: the PALEOS subset in `tests/validation/data/paleos_mush_cut.npz`.
     - Reference: Zhang & Rogers (2022), preprint equations B21, B27 and B30.
-    - Tolerance: relative slope error at most 1 % at every face. The Reynolds number must exceed 10.
+    - Tolerance: relative slope error at most 1 % at every face. The [Reynolds number](../Explanations/heat_transport.md#eddy-diffusivity) must exceed 10.
     - Test id: `tests/test_mush_gradient_validation.py::test_heated_mush_gradient[free]`.
     - Command: `pytest tests/test_mush_gradient_validation.py -k free -m reference_pinned --validation-plots`.
 
@@ -90,7 +95,7 @@ A test of free fall alone cannot detect an error in the viscous speed.
 We keep the same heat flow and require viscous flow at every interior face.
 
 **How we know the right answer.** With kinematic viscosity $\nu$ (dynamic viscosity divided by density, in m²/s), the flux grows as $G^2$.
-The corresponding slope is
+The viscous law of Zhang & Rogers (2022), equation B28 in the preprint, gives
 
 $$
 G=\left[\frac{18\nu}{g a \ell^4}\frac{F}{\rho T}\right]^{1/2}.
@@ -102,7 +107,7 @@ $$
 ![Viscous flow, entropy gradient and difference of the mean law from theory against pressure](../assets/validation/mush_gradient_viscous_dark.svg#only-dark){ width="100%" }
 
 **How to read the plot.** Panel (a) shows slope magnitude in J/kg/K/m against pressure in GPa.
-Circles mark alternate faces for the local law. Every face must agree with the analytical line on the logarithmic scale.
+Each colour denotes a melt fraction. Circles mark alternate faces for the local law. Every face must agree with the analytical line on the logarithmic scale.
 Panel (b) shows the percentage difference of the mean law from theory at each pressure.
 At least one point away from half melt must differ by more than 1 %.
 
@@ -110,8 +115,9 @@ At least one point away from half melt must differ by more than 1 %.
 This case does not test the transition between the two flow regimes.
 
 ??? info "Test details"
+    - Tables: the PALEOS subset in `tests/validation/data/paleos_mush_cut.npz`.
     - Reference: Zhang & Rogers (2022), preprint equations B21, B27 and B28.
-    - Tolerance: relative slope error at most 1 % at every face. The Reynolds number must be below 0.1.
+    - Tolerance: relative slope error at most 1 % at every face. The [Reynolds number](../Explanations/heat_transport.md#eddy-diffusivity) must be below 0.1.
     - Test id: `tests/test_mush_gradient_validation.py::test_heated_mush_gradient[viscous]`.
     - Command: `pytest tests/test_mush_gradient_validation.py -k viscous -m reference_pinned --validation-plots`.
 

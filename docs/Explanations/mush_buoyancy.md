@@ -5,6 +5,8 @@ What makes a parcel of partly molten rock rise?
 At the same pressure, a parcel with more entropy contains more melt.
 Where melt is less dense than the crystals, the parcel occupies more space for the same mass.
 Its density falls, so it rises.
+The buoyancy coefficient measures this expansion.
+Aragog offers two laws for this coefficient, `"mean"` (default) and `"local"`.
 
 ## The volume change at fixed pressure
 
@@ -30,7 +32,7 @@ a=\rho\left(\frac{\partial v}{\partial S}\right)_P
 $$
 
 This is the coefficient of Zhang & Rogers (2022)[^cite-zhangrogers2022], equations B21, B24 and B27 in [the preprint](https://arxiv.org/abs/2208.06523v1).
-For a given outward decrease in entropy, the speed of a parcel in viscous flow is proportional to $a$.
+Where $a>0$, for a given outward decrease in entropy, the speed of a parcel in viscous flow is proportional to $a$.
 In free fall it is proportional to $\sqrt{a}$.
 
 ## How the solver uses the coefficient
@@ -44,7 +46,8 @@ Let $\Delta T=T_\mathrm{l}-T_\mathrm{s}$ and $T_\mathrm{fus}=(T_\mathrm{s}+T_\ma
 | `"mean"` (default) | $(\rho_\mathrm{s}-\rho_\mathrm{l})/(\rho\,\Delta T)$ | $T_\mathrm{fus}\,\Delta S/\Delta T$ |
 | `"local"` | $\rho(1/\rho_\mathrm{l}-1/\rho_\mathrm{s})/\Delta T$ | $T\,\Delta S/\Delta T$ |
 
-The local law gives the volume derivative above.
+Before the phase blend, the local law gives the volume derivative above.
+Its heat capacity for flow is $T(\partial S/\partial T)_P$ because temperature and entropy both vary linearly with melt fraction.
 At half melt the two temperatures agree, but the two expansivities can still differ.
 Try [the same parcel at three melt fractions](../Tutorials/mush_buoyancy.md).
 
@@ -52,18 +55,25 @@ In the mixture the solver also uses $a/\rho$ for the adiabatic temperature gradi
 This assumption affects [conduction](heat_transport.md#conduction) and the entropy gradient at a fixed surface temperature.
 An independent temperature table can give a different slope along a line of constant entropy.
 
-The heat capacity for energy storage keeps the mean temperature in both laws.
-The coefficient of the entropy gradient in conduction, core heat budget, mesh and time step retain this heat capacity.
-Both the stagnant lid stress and heat flow into the base of a surface lid use the chosen expansivity.
-Their thermal diffusivity uses the heat capacity for energy storage.
+The mantle evolves in entropy. At fixed pressure the heat per unit mass is $T\,dS$ for an entropy change $dS$.
+The solver retains the mean-temperature approximation for $c_p$ in the latent heat model.
+It uses this value in $T/c_p$ on the entropy gradient in conduction, in the quasi-steady division of heat between core and mantle and in the thermal energy diagnostic.
+This keeps the change of law specific to buoyancy and the adiabat.
+The core boundary layer in `core_module` uses the expansivity of the phases without the phase change term.
+
+The stagnant lid stress and the heat flux into the base of a surface lid both use the chosen mixture expansivity.
+Their thermal diffusivity keeps the same $c_p$ as conduction.
 
 ### What the choice changes
 
-The two forms give the same melt fraction, heat content and density for a given entropy. They differ only in how strongly a melt-rich parcel rises. Relative to `"mean"`, the `"local"` form is multiplied by $\rho^2 / (\rho_\mathrm{l} \rho_\mathrm{s}) \times T_\mathrm{fus} / T$, where $T_\mathrm{fus}$ is the mean of the solidus and liquidus temperatures. The factor depends on the melt fraction and on the contrast in density and temperature between melt and solid in the tables. It is above 1 in nearly solid rock, close to 1 at 50 % melt and below 1 in melt-rich rock. With the tables of the tutorial, at 20 GPa, `"local"` is 41 % larger than `"mean"` at 5 % melt, 2 % smaller at 50 % melt and 26 % smaller at 90 % melt. With the tables of the simulations below, between 1 and 120 GPa, it is 15 to 35 % larger at 5 % melt and 11 to 23 % smaller at 90 % melt.
+The two forms give the same melt fraction, heat content and density for a given entropy. The buoyancy coefficient affects how strongly a melt-rich parcel rises and sets the adiabatic part of the conductive flux. Relative to `"mean"`, the `"local"` form is multiplied by $\rho^2 / (\rho_\mathrm{l} \rho_\mathrm{s}) \times T_\mathrm{fus} / T$, where $T_\mathrm{fus}$ is the mean of the solidus and liquidus temperatures. The factor depends on the melt fraction and on the contrast in density and temperature between melt and solid in the tables. In the examples below it is above 1 in nearly solid rock, close to 1 at 50 % melt and below 1 in melt-rich rock. With the tables of the tutorial, at 20 GPa, `"local"` is 41 % larger than `"mean"` at 5 % melt, 2 % smaller at 50 % melt and 26 % smaller at 90 % melt. With the tables of the simulations below, between 1 and 120 GPa, it is 15 to 35 % larger at 5 % melt and 11 to 23 % smaller at 90 % melt.
 
-The effect on cooling times depends on what limits the heat loss of the planet.
+### Cooling times
 
-**Without an atmosphere** the mantle itself limits the heat loss once it is nearly solid, and `"local"` shortens the cooling:
+These model comparisons illustrate how the effect depends on what limits the heat loss.
+The ages refer to the first downward crossing of each global melt fraction.
+
+**Without an atmosphere** the mantle itself limits the heat loss once it is nearly solid, and `"local"` shortens the time to reach low melt fractions.
 
 | Global melt fraction | 1 Earth mass | about 0.7 Earth masses |
 |---|---|---|
@@ -74,14 +84,19 @@ The effect on cooling times depends on what limits the heat loss of the planet.
 
 The numbers are the change in the time to reach the given melt fraction, `"local"` relative to `"mean"`, with a grey surface flux. The largest change at 1 Earth mass is -8.7 %, near 4 % melt, where the melt fraction falls slowly with time.
 
-**With an atmosphere that limits the heat loss** the change is much smaller. In two simulations coupled to a radiative-convective atmosphere, at about 0.7 and 8 Earth masses, the times to reach 5 % and 2 % melt change by at most 0.1 %. Near 8.5 % melt the smaller planet differs by up to 2.2 %.
+**With an atmosphere that limits the heat loss** we compare two planets of about 0.7 and 8 Earth masses coupled to a radiative-convective atmosphere.
+At 5 % and 2 % melt the ages from linear interpolation differ by less than 0.1 %.
+These differences are smaller than the time between stored rows.
+The runs do not resolve a change in age at either melt fraction. The stored rows limit the change to between -1.2 % and +0.8 %.
+Near 8.5 % melt the interpolated age of the smaller planet decreases by up to 2.2 %.
 
-A planet that loses its atmosphere while some melt is left lies between these cases, because its last melt freezes under a bare surface.
+We expect a planet that loses its atmosphere while some melt is left to lie between these cases, because its last melt freezes under a bare surface.
 
 ## Limits
 
 - `"local"` requires `cp_blend = "latent"` and `const_properties = false`. The solver rejects other combinations.
 - The table gives the mixture terms before [the phase blend](phase_transitions.md#width-of-the-blend-at-the-solidus-and-the-liquidus) and numerical bounds. Near a phase boundary the pure phase contributes too.
+- A cell with a nonzero mixture weight needs positive melting intervals and a heat capacity for flow of at least 100 J/kg/K in the local law. Below this limit the numerical floor would change the volume derivative.
 - The volume derivative can be negative where melt is denser than solid. The flow calculation smooths the expansivity to a positive value. The signed derivative describes the mixture before this step.
 - The coefficient governs [convection](heat_transport.md#convection-mixing-length-theory). The relative motion of melt and crystals has a separate [separation law](two_phase_flow.md).
 

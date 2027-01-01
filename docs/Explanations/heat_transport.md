@@ -23,7 +23,8 @@ The pressure gradient is the configured profile (Adams-Williamson or external me
 
 Inside a mush, the conductivity $k$ is the blend of `phase_solid.thermal_conductivity` and `phase_liquid.thermal_conductivity` with the melt fraction. Next to a phase boundary, the [smoothing weight](two_phase_flow.md#phase-boundary-smoothing) blends this value with the conductivity of the pure phase.
 
-In a mush, the [buoyancy law](mush_buoyancy.md) sets the adiabatic part of this flux. The factor $T/c_p$ multiplying the entropy gradient uses the heat capacity for energy storage in both laws.
+In a mush, [`mush_buoyancy`](mush_buoyancy.md) sets the adiabatic part of the flux.
+With `cp_blend = "latent"`, the factor $T/c_p$ on the entropy gradient uses the mean-temperature approximation for $c_p$ under both laws.
 
 ## Convection (mixing-length theory)
 
@@ -60,13 +61,11 @@ In the band $0 \le \partial S/\partial r < D$ the flux is $-\rho T \kappa_h^\mat
 
 ### Eddy diffusivity
 
-In both speeds below, $c_p$ denotes the heat capacity for flow. In the [local law](mush_buoyancy.md) this uses the cell temperature and $\alpha$ uses the specific volume contrast.
-
 $\kappa_h$ is the product of a mixing length $l(r)$ and a regime-dependent velocity scale. Following Abe (1993)[^cite-abe1993], Aragog blends the viscous and inviscid limits via a $\tanh$ on the cell Reynolds number:
 
 $$
-v_\mathrm{visc} = \frac{\alpha\,g\,T\,(-\partial S/\partial r)\,l^3}{18\,\nu\,c_p},\qquad
-v_\mathrm{inv} = \left[\frac{\alpha\,g\,T\,(-\partial S/\partial r)\,l^2}{16\,c_p}\right]^{1/2},
+v_\mathrm{visc} = \frac{\alpha\,g\,T\,(-\partial S/\partial r)\,l^3}{18\,\nu\,c_\mathrm{flow}},\qquad
+v_\mathrm{inv} = \left[\frac{\alpha\,g\,T\,(-\partial S/\partial r)\,l^2}{16\,c_\mathrm{flow}}\right]^{1/2},
 $$
 
 $$
@@ -75,6 +74,9 @@ w_\mathrm{Re} = \tfrac{1}{2}\Big[1 + \tanh\!\big((\mathrm{Re} - Re_\mathrm{crit}
 $$
 
 with $\mathrm{Re} = v_\mathrm{visc}\,l / \nu$ and a narrow blend width $\Delta = 0.01\,Re_\mathrm{crit}$. The critical Reynolds number $Re_\mathrm{crit} = 9/8$ that Aragog inherits comes via Abe (1995)[^cite-abe1995] and is documented in Bower et al. (2018)[^cite-bower2018] §2.1. The narrow blend keeps inviscid mixing confined to the convecting regime; widening it leaks inviscid $\kappa_h$ into the solid phase and induces $T_\mathrm{core}$ bistability.
+
+In these speeds $c_\mathrm{flow}$ is the heat capacity for flow (J/kg/K).
+Under the [local law](mush_buoyancy.md) it uses the cell temperature, and the expansivity $\alpha$ uses the specific volume contrast.
 
 ### Mixing length profile
 

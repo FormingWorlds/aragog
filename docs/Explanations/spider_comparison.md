@@ -81,7 +81,8 @@ At the same net heating and temperature, the rates $\partial S/\partial t$ of th
 
 ### Buoyancy of a mush
 
-Use `mush_buoyancy = "mean"` with `cp_blend = "latent"` to compare the two-phase buoyancy with SPIDER. The [local law](mush_buoyancy.md) uses a volume contrast and evaluates the heat capacity for flow at the cell temperature.
+Aragog and SPIDER use the same two-phase buoyancy formula for `mush_buoyancy = "mean"` and `cp_blend = "latent"`.
+Aragog also offers the [local law](mush_buoyancy.md), which uses the specific volume contrast and evaluates the heat capacity for flow at the cell temperature.
 
 ### Convective threshold
 

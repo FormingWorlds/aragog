@@ -10,7 +10,7 @@ $$
 
 $S$ already contains the latent heat, so this flux carries it too. No other eddy flux is needed. The mixing flux of Bower et al. (2018)[^cite-bower2018], their Eq. 9, adds the latent heat a second time. So the latent heat counts 2 times when both fluxes are on, in full only if both have the same eddy diffusivity. The setting `energy.mixing` switches the mixing flux on or off.
 
-The [buoyancy of a parcel](mush_buoyancy.md) sets its speed and thus the eddy diffusivity $\kappa$ when the solver calculates it from the mixing length.
+In mixing-length theory the [buoyancy of a parcel](mush_buoyancy.md) sets its speed for a given entropy gradient. This speed determines the eddy diffusivity $\kappa$.
 
 ## Symbols
 

@@ -91,7 +91,8 @@ $$\left.\frac{\partial S}{\partial r}\right|_s = \frac{c_p}{T_s}\left\lbrack\lef
 
 The second term is the adiabatic gradient. $T$ and $c_p$ are taken at the surface node, whose temperature is $T_s$. The heat capacity here has the same floor of 100 J/kg/K as the conductive flux, so the identity holds term by term.
 
-In a mush the [buoyancy law](mush_buoyancy.md) affects the adiabatic gradient. The factor $c_p/T_s$ uses the heat capacity for energy storage with either law.
+In a mush, [`mush_buoyancy`](mush_buoyancy.md) affects the adiabatic gradient.
+The factor $c_p/T_s$ uses the same heat capacity as conduction.
 
 ### The surface flux
 

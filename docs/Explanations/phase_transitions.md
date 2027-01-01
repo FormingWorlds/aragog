@@ -108,7 +108,9 @@ and the heat capacity follows from $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ along
 
 The latent-blend mode tracks SPIDER's internal `cp_s` to within a few percent along the mushy trajectory, while the linear blend can underestimate by up to a factor of six in the deep mushy zone.
 
-This table gives the heat capacity for energy storage. The [local buoyancy law](mush_buoyancy.md) uses the cell temperature in place of the midpoint temperature for convection and the adiabat.
+The latent form uses the midpoint temperature $T_\mathrm{mid}$, the mean of the solidus and liquidus temperatures.
+The [local buoyancy law](mush_buoyancy.md) uses the cell temperature instead for convection and the adiabat.
+It also multiplies the two-phase expansivity by the square of the mixture density divided by the product of the solid and melt densities.
 
 ## Thermal expansivity of a single phase
 

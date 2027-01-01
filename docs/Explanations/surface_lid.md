@@ -42,6 +42,9 @@ The entropy equation of the mesh has the capacitance $\rho T$ with the two phase
 
 $S_f$ is the entropy of the melt and $S_b$ that of the crust at its base. The left side is the heat released when melt joins the crust, latent heat of the melt fraction included; a melt at the base entropy releases none. The melt delivers $F_b$, the larger of the heat flux into the top cell from below and the flux of a boundary layer at the critical Rayleigh number `lid_ra_crit`, and at least 0. With `energy.convection` off the melt does not convect, so $F_b$ is the flux into the top cell from below, or 0.
 
+For either choice of base, the convective contribution to $F_b$ uses the [expansivity of the mixture](mush_buoyancy.md) in the top fluid cell.
+The thermal diffusivity uses the same heat capacity as conduction.
+
 ### The base at the melt temperature
 
 **Why.** The lid-base temperature of the solid rheology can lie above the temperature of the melt below the crust, for example a fixed `lid_base_temperature` of 1300 K over a top cell at 1200 K. Material at the melt temperature cannot join a crust whose base is warmer: the jump $W(S_f) - W(S_b)$ would turn negative and the crust would grow from heat it does not get.
@@ -67,8 +70,6 @@ $$F_b = F_\mathrm{in}\frac{A_\mathrm{in}}{A} + g \left(F_K + q_\mathrm{conv} - F
 with $A_\mathrm{in}$ and $A$ the areas of the lower and upper faces of the cell. The lid hands over to the mesh when it reaches 0.7 of the top-cell width.
 
 **Why it matters.** $F_K$ scales with $\kappa_\mathrm{floor}$, and the fine mesh it reproduces scales with it too. The lid therefore follows a mesh solution that depends on the floor. This does not test the floor as physics: the floor is a numerical setting in the mush, not a measured transport law. A run with a molten start and the solid rheology without this setting keeps the base of the previous section, so set it for such a run.
-
-The convective flux $q_\mathrm{conv}$ uses the [expansivity of the mush](mush_buoyancy.md) in the top fluid cell. Its thermal diffusivity uses the heat capacity for energy storage.
 
 ### The lid under an atmosphere
 

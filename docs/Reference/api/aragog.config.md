@@ -9,7 +9,7 @@ The `aragog.config` package provides the modern `attrs`-based configuration clas
 | `EnergyConfig` | Physics toggles (conduction, convection, gravitational separation, mixing, radionuclides, tidal), eddy-diffusivity ratio, tidal-array buffer. |
 | `InitialConditionConfig` | IC type (linear, user-defined, adiabatic), surface and basal temperatures, init-file path. |
 | `MeshConfig` | Mesh geometry, EOS method (Adams-Williamson or user-defined), surface density, gravity, bulk modulus, mass-coordinate flag, surface pressure. |
-| `MixedPhaseConfig` | Mushy-zone parameters: latent heat, rheological transition, smoothing widths, solidus/liquidus paths, `cp_blend` strategy, `separation_viscosity` drag source, `separation_buoyancy` buoyancy reference. |
+| `MixedPhaseConfig` | Mushy-zone parameters: latent heat, rheological transition, smoothing widths, solidus/liquidus paths, `cp_blend` strategy, `separation_viscosity` drag source, `separation_buoyancy` buoyancy reference, [`mush_buoyancy`](../../Explanations/mush_buoyancy.md) for convection and the adiabat ([allowed combinations](../../How-to/configuration.md#phase_mixed)). |
 | `PhaseConfig` | Single-phase (solid or liquid) properties: density, heat capacity, conductivity, expansivity, viscosity, optional entropy lookup. Each property accepts a float or a path-string lookup. |
 | `SolverConfig` | ODE driver settings: `start_time`, `end_time`, `atol`, `rtol`, surface-T step cap. |
 
@@ -37,8 +37,6 @@ The facade returns a `Parameters` dataclass tree from the legacy `aragog.parser`
 ::: aragog.config.mesh.MeshConfig
 
 ## Phases (single and mixed)
-
-`MixedPhaseConfig.mush_buoyancy` selects [the buoyancy law](../../Explanations/mush_buoyancy.md). See the [allowed combinations](../../How-to/configuration.md#phase_mixed).
 
 ::: aragog.config.phases.PhaseConfig
 
