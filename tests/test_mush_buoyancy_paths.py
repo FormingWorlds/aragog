@@ -313,3 +313,79 @@ def test_local_mantle_step():
     assert np.isfinite(result.y).all()
     phase = solver.state.phase_staggered
     assert not np.allclose(phase.heat_capacity(), phase.flow_heat_capacity(), rtol=1e-3)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'nodes, field, phase, value',
+    [
+        ('basic', 'density', 'solid', 0.0),
+        ('staggered', 'density', 'melt', 0.5),
+        ('basic', 'density', 'melt', np.inf),
+        ('staggered', 'density', 'solid', np.nan),
+        ('basic', 'temperature', 'melt', 0.0),
+        ('staggered', 'temperature', 'solid', np.nan),
+        ('basic', 'entropy', 'melt', 0.0),
+        ('staggered', 'temperature', 'melt', 'low_cp'),
+    ],
+)
+@pytest.mark.parametrize('reset', [False, True])
+def test_local_mesh_limits(monkeypatch, nodes, field, phase, value, reset):
+    """Check both grids before a solve and when a new pressure enters the mesh."""
+    from aragog.mesh import Mesh
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters
+
+    eos = entropy_eos_copy()
+    params = _build_mushy_parameters(solver_method='bdf', n_nodes=13)
+    p = getattr(Mesh(params), nodes + '_pressure').ravel()[3]
+    lookup = type(eos)._lookup_at_phase_boundary
+    if value == 'low_cp':
+        # The heat capacity at the solidus is 50 J/kg/K, but the mean exceeds 100.
+        ts = lookup(eos, 'temperature', np.array([p]), 'solid')[0]
+        ds = eos.liquidus_entropy(p) - eos.solidus_entropy(p)
+        assert ds > 100.0
+        value = ts + ts * ds / 50.0
+
+    if field == 'entropy':
+        liquidus = type(eos).liquidus_entropy
+
+        def narrow(self, pressure):
+            """Collapse the entropy interval at one pressure."""
+            return np.where(
+                pressure == p, self.solidus_entropy(pressure), liquidus(self, pressure)
+            )
+
+        monkeypatch.setattr(type(eos), 'liquidus_entropy', narrow)
+        assert eos.liquidus_entropy(p) == eos.solidus_entropy(p)
+    else:
+
+        def altered(self, name, pressure, side):
+            """Change just one end member at one pressure."""
+            result = lookup(self, name, pressure, side)
+            if (name, side) == (field, phase):
+                return np.where(pressure == p, value, result)
+            return result
+
+        monkeypatch.setattr(type(eos), '_lookup_at_phase_boundary', altered)
+        np.testing.assert_equal(
+            eos._lookup_at_phase_boundary(field, np.array([p]), phase)[0], value
+        )
+
+    mean = EntropySolver(params, entropy_eos=eos)
+    mean.initialize()
+    assert p in getattr(mean.evaluator.mesh, nodes + '_pressure')
+    params.phase_mixed.mush_buoyancy = 'local'
+    message = rf'mush_buoyancy.*{nodes}.*node 3.*P='
+    if not reset:
+        with pytest.raises(ValueError, match=message):
+            EntropySolver(params, entropy_eos=eos).initialize()
+        return
+
+    params.mesh.number_of_nodes = 12
+    local = EntropySolver(params, entropy_eos=eos)
+    local.initialize()
+    assert p not in local._P_basic_flat and p not in local._P_stag_flat
+    params.mesh.number_of_nodes = 13
+    with pytest.raises(ValueError, match=message):
+        local.reset()
