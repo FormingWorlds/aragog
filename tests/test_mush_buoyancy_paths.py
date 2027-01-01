@@ -498,7 +498,7 @@ def test_local_mesh_requires_phase_tables():
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('law', ['mean', 'local'])
 def test_reset_preserves_entropy_at_equal_mass_fraction(law):
-    """Supply entropy [J/kg/K] after each reset at equal mass fractions between centres."""
+    """Preserve entropy at equal mass fractions between centres on expansion and contraction."""
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters
 
