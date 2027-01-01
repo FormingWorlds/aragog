@@ -482,10 +482,8 @@ class TestOpenFluxJax:
 
     def test_lid_params_carry_the_open_part(self, eos):
         """Only an active open part supplies a slope and skin conductance to JAX."""
-        s = _open_solver(eos, G=G_OPEN)
-        lp = s.jax_lid_params()
-        assert lp.open_on == 1.0
-        assert lp.open_Fp == lp.open_G == 2.0 * G_OPEN
+        lp = _gap_solver(eos, L=150.0).jax_lid_params()
+        assert (lp.open_on, lp.open_Fp, lp.open_G) == (1.0, 40.0, 200.0)
         lp0 = _open_solver(eos).jax_lid_params()
         assert (lp0.open_on, lp0.open_Fp, lp0.open_G) == (0.0, 0.0, 0.0)
 

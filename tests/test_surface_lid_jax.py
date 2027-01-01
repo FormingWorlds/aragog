@@ -164,6 +164,32 @@ def test_surface_state_matches_numpy(name):
         np.testing.assert_allclose(np.asarray(got[j]), want, rtol=1e-9, atol=1e-300)
 
 
+@pytest.mark.physics_invariant
+def test_grey_surface_follows_the_base_under_a_hot_atmosphere():
+    """At and below the equilibrium temperature the lid is isothermal with zero flux.
+
+    At equality the derivative follows the branch for a cooler base.
+    """
+    import jax.numpy as jnp
+
+    from aragog import surface_lid as sl
+    from aragog.jax import surface_lid as jl
+
+    e = jl.enthalpy(sl.LidEnthalpy.linear(3200.0, 1200.0, 1600.0, 0.0))
+
+    def surface(base, equilibrium):
+        """Return the surface temperature [K] and both fluxes [W/m²]."""
+        state = jl.surface_state(
+            0.01, -1.0e4, base, 4.0, 1.0, equilibrium, sl.LID_DELTA_FLOOR, e
+        )
+        return jnp.asarray(state[:3])
+
+    derivative = jax.jit(jax.jacrev(surface))
+    for equilibrium in (1600.0, 2000.0):
+        np.testing.assert_array_equal(surface(1600.0, equilibrium), [1600.0, 0.0, 0.0])
+        np.testing.assert_array_equal(derivative(1600.0, equilibrium), [1.0, 0.0, 0.0])
+
+
 @pytest.mark.parametrize('name', ['identity', 'kinked'])
 def test_surface_state_derivatives_match_differences(name):
     """The implicit derivative of the surface flux in the lid thickness and the lid energy
