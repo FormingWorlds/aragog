@@ -336,23 +336,30 @@ def test_only_growth_sets_the_flag_where_the_stops_overlap(caplog, supply):
         assert ('the growth stop holds' in caplog.text) is (growing and not supply)
 
 
-@pytest.mark.parametrize('supply, excess, drop', [(False, 20.0, 0.03), (True, 0.0, 0.001)])
-def test_hidden_lid_preserves_the_growth_warning(caplog, supply, excess, drop):
-    """Only a lid with positive cover can use the growth warning for this run.
+def _growing_lid_at_the_stop(s, excess):
+    """Solver state of a lid at 0.79 of the top cell, which draws more heat than the cell supplies.
 
-    The top cell is ``excess`` [J/kg/K] above the solidus entropy. A surface ``drop`` [K] below the
-    lid base gives the lid a small cover.
+    The top cell is ``excess`` [J/kg/K] above the solidus entropy.
     """
-    caplog.set_level('INFO', logger='fwl.aragog')
-    s = _column(enabled=supply, floor=0.0 if supply else 0.001, thin=True, stops=(1.0, 2.0))
     y = s._S0.copy()
     y[s._n_stag - 1] = s._lid_S_sol + excess
     y[-2] = 0.79 * s._lid_h_top
-    base = s._lid_T_sol
-    y[-1] = y[-2] * s._lid_hv.profile_heat(-100.0, base - 1.0, base)
+    y[-1] = y[-2] * s._lid_hv.profile_heat(-100.0, s._lid_T_sol - 1.0, s._lid_T_sol)
+    return y
+
+
+@pytest.mark.parametrize('supply, excess, drop', [(False, 20.0, 0.02), (True, 0.0, 0.0008)])
+def test_hidden_lid_preserves_the_growth_warning(caplog, supply, excess, drop):
+    """Only a lid with positive cover can use the growth warning for this run.
+
+    A surface ``drop`` [K] below the lid base gives the lid a cover below 0.01.
+    """
+    caplog.set_level('INFO', logger='fwl.aragog')
+    s = _column(enabled=supply, floor=0.0 if supply else 0.001, thin=True, stops=(1.0, 2.0))
+    y = _growing_lid_at_the_stop(s, excess)
     covers = []
     for step, colder in enumerate((-100.0, drop, 1.0)):
-        s.evaluator.boundary_conditions._settings.surface_temperature = base - colder
+        s.evaluator.boundary_conditions._settings.surface_temperature = s._lid_T_sol - colder
         s._dSdt_single(0.0, y)
         ev = s._lid_last
         assert ev.growth_drive > 0.0 and ev.rates.stop < 1.0
@@ -360,7 +367,24 @@ def test_hidden_lid_preserves_the_growth_warning(caplog, supply, excess, drop):
         caplog.clear()
         s._check_lid_step(s._lid_delta_lo, step, float(step))
         assert caplog.text.count('the growth stop holds') == int(step == 1)
-    assert covers[0] == 0.0 < covers[1] < 0.2 and covers[2] > 0.99
+    assert covers[0] == 0.0 < covers[1] < 0.01 and covers[2] > 0.99
+
+
+def test_melt_that_supplies_all_the_heat_gives_no_growth_warning(caplog):
+    """Without crystal retention the melt supply [W/m²] can hold the lid before the stop does."""
+    caplog.set_level('INFO', logger='fwl.aragog')
+    s = _column(thin=True, stops=(1.0, 2.0), share=0.0)
+    y = _growing_lid_at_the_stop(s, 0.0)
+    s.evaluator.boundary_conditions._settings.surface_temperature = s._lid_T_sol - 1.0
+    for melt in (1.0, 0.0):
+        table = s._lid_supply
+        s._lid_supply = table._replace(melt_flux=np.full_like(table.entropy, melt))
+        s._dSdt_single(0.0, y)
+        ev = s._lid_last
+        assert ev.rates.w == 1.0 and 0.0 < ev.growth_drive < 1.0
+        caplog.clear()
+        s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+        assert ('the growth stop holds' in caplog.text) is (melt == 0.0)
 
 
 @pytest.mark.physics_invariant
