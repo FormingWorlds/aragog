@@ -169,6 +169,7 @@ def test_grey_surface_follows_the_base_under_a_hot_atmosphere():
     """At and below the equilibrium temperature the lid is isothermal with zero flux.
 
     At equality the derivative follows the branch for a cooler base.
+    Each energy selects a profile with a nonzero slope at a different face of the lid.
     """
     import jax.numpy as jnp
 
@@ -177,17 +178,19 @@ def test_grey_surface_follows_the_base_under_a_hot_atmosphere():
 
     e = jl.enthalpy(sl.LidEnthalpy.linear(3200.0, 1200.0, 1600.0, 0.0))
 
-    def surface(base, equilibrium):
+    def surface(base, equilibrium, energy):
         """Return the surface temperature [K] and both fluxes [W/m²]."""
         state = jl.surface_state(
-            0.01, -1.0e4, base, 4.0, 1.0, equilibrium, sl.LID_DELTA_FLOOR, e
+            0.01, energy, base, 4.0, 1.0, equilibrium, sl.LID_DELTA_FLOOR, e
         )
         return jnp.asarray(state[:3])
 
     derivative = jax.jit(jax.jacrev(surface))
-    for equilibrium in (1600.0, 2000.0):
-        np.testing.assert_array_equal(surface(1600.0, equilibrium), [1600.0, 0.0, 0.0])
-        np.testing.assert_array_equal(derivative(1600.0, equilibrium), [1.0, 0.0, 0.0])
+    for energy in (-1.0e4, 1.0e4):
+        for equilibrium in (1600.0, 2000.0):
+            args = (1600.0, equilibrium, energy)
+            np.testing.assert_array_equal(surface(*args), [1600.0, 0.0, 0.0])
+            np.testing.assert_array_equal(derivative(*args), [1.0, 0.0, 0.0])
 
 
 @pytest.mark.parametrize('name', ['identity', 'kinked'])
