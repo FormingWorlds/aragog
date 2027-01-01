@@ -547,10 +547,10 @@ def _compute_stagnant_lid_state_core(
     _invalid_inputs: Any = False,
     _use_public_kernels: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate the stagnant-lid boundary layer.
+    """Evaluate the stagnant-lid boundary layer without input checks.
 
-    The temperature contrast sets the driving stress through the phase expansivity.
-    The diffusivity in the Rayleigh number uses the heat capacity for energy storage.
+    The temperature contrast sets the driving stress through the mixture expansivity.
+    The diffusivity in the Rayleigh number uses the same heat capacity as conduction.
     """
     r = xp.asarray(radii, dtype=float)
     T = xp.asarray(temperature, dtype=float)

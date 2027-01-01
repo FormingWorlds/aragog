@@ -57,6 +57,7 @@ from aragog.config.boundary import (
 from aragog.config.energy import EOS_FLOOR_MARGIN_DEFAULT, check_surface_temperature_step_cap
 from aragog.config.phases import (
     MATPROP_SMOOTH_WIDTH_DEFAULT,
+    MUSH_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_VISCOSITY_DEFAULT,
     SolidRheologyParams,
@@ -2210,12 +2211,11 @@ class EntropySolver:
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
             The solid rheology, switch width, convective threshold, CMB rule, separation
-            options, ``mush_buoyancy`` and ``melt_viscosity`` must agree with the solver. A factory can supply
-            these parameters on the right-hand side it builds. A right-hand side without
-            ``separation_follows_temperature`` implies false. Missing ``mush_buoyancy`` implies mean.
-            The checks apply to a factory or RHS
-            that carries ``phase_params``. A direct ``melt_viscosity`` on the callback must
-            also agree. The check assumes a constant when the RHS declares neither.
+            options, ``mush_buoyancy`` and ``melt_viscosity`` must agree with the solver.
+            The factory can declare them in ``phase_params`` or on the right-hand side
+            it builds. Both laws must also agree when declared on the callback itself.
+            The right-hand side defaults to constant melt viscosity, mean buoyancy
+            and false for ``separation_follows_temperature``.
             A mismatch raises ValueError.
         """
         for candidate in (phase_params, factory):
@@ -2263,9 +2263,10 @@ class EntropySolver:
         self, candidate, *, require_melt_viscosity: bool = False
     ) -> None:
         """Check the onset law, the CMB rule, the face values of the separation flux and the
-        melt viscosity against the state used by NumPy.
+        laws for melt viscosity and mush buoyancy against the state used by NumPy.
 
-        Treat an RHS without a declared melt viscosity as constant.
+        With ``require_melt_viscosity``, apply the defaults of a complete right-hand side
+        to all three missing choices. A factory can defer them until it builds that function.
         """
         params = getattr(candidate, 'phase_params', candidate)
         if candidate is None and not require_melt_viscosity:
@@ -2290,7 +2291,7 @@ class EntropySolver:
             mush_buoyancy = self.parameters.phase_mixed.mush_buoyancy
         for name, expected, default in (
             ('melt_viscosity', melt_viscosity, 'constant'),
-            ('mush_buoyancy', mush_buoyancy, 'mean'),
+            ('mush_buoyancy', mush_buoyancy, MUSH_BUOYANCY_DEFAULT),
         ):
             laws = {getattr(obj, name, None) for obj in (candidate, params)} - {None}
             if require_melt_viscosity and not laws:
@@ -2597,6 +2598,7 @@ class EntropySolver:
             self.parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
         )
         logger.info('Gravitational separation buoyancy: %s', separation_buoyancy)
+        logger.info('Buoyancy of the mush: %s', self.parameters.phase_mixed.mush_buoyancy)
         melt_viscosity = self.parameters.phase_mixed.melt_viscosity
         logger.info('Viscosity of the melt: %s', melt_viscosity)
         warn_melt_viscosity_range(melt_viscosity, P_basic)
@@ -4655,7 +4657,7 @@ class EntropySolver:
         """Lid rates and top-cell fluxes at the current RHS state.
 
         The temperature drop across the boundary layer drives buoyancy through expansivity.
-        Thermal diffusivity uses the heat capacity for energy storage.
+        Thermal diffusivity uses the same heat capacity as conduction.
 
         Reads the lid states set by ``_dSdt_single``; sets the surface flux the planet loses
         in ``state._heat_flux[-1]`` and returns the flux out of the fluid and its volume. With

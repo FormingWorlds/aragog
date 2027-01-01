@@ -49,6 +49,7 @@ from aragog.config.energy import (
 from aragog.config.mesh import UNIFORM_CELL, check_cell_thickness
 from aragog.config.phases import (
     MATPROP_SMOOTH_WIDTH_DEFAULT,
+    MUSH_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_MODES,
     SEPARATION_VISCOSITY_DEFAULT,
@@ -513,7 +514,7 @@ class _PhaseMixedParameters:
     const_S_ref: float = 3000.0
     # Viscosity of the melt: "constant" (phase_liquid.viscosity, default) or "mgsio3".
     melt_viscosity: str = MELT_VISCOSITY_DEFAULT
-    mush_buoyancy: str = 'mean'
+    mush_buoyancy: str = MUSH_BUOYANCY_DEFAULT
 
     def __post_init__(self):
         check_matprop_smooth_width(self.matprop_smooth_width)

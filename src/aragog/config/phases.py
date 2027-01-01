@@ -71,13 +71,17 @@ MATPROP_SMOOTH_WIDTH_WARN_MAX: float = 0.05
 MATPROP_SMOOTH_WIDTH_MIN: float = 1e-300
 
 
+MUSH_BUOYANCY_DEFAULT = 'mean'
+MUSH_BUOYANCY_MODES = (MUSH_BUOYANCY_DEFAULT, 'local')
+
+
 def check_mush_buoyancy(
     value: str, cp_blend: str = 'latent', const_properties: bool = False
 ) -> None:
     """Check the buoyancy law and its thermodynamic assumptions."""
     if not isinstance(value, str):
         raise TypeError(f'mush_buoyancy must be a string, got {value!r}')
-    if value not in ('mean', 'local'):
+    if value not in MUSH_BUOYANCY_MODES:
         raise ValueError(f"mush_buoyancy must be 'mean' or 'local', got {value!r}")
     if value == 'local' and (cp_blend != 'latent' or const_properties):
         raise ValueError(
@@ -277,12 +281,22 @@ class MixedPhaseConfig:
         default=SEPARATION_BUOYANCY_DEFAULT,
         validator=attrs.validators.in_(SEPARATION_BUOYANCY_MODES),
     )
-    cp_blend: str = 'latent'
+    cp_blend: str = attrs.field(
+        default='latent',
+        validator=lambda inst, _attr, value: check_mush_buoyancy(
+            inst.mush_buoyancy, value, inst.const_properties
+        ),
+    )
     matprop_smooth_width: float = attrs.field(
         default=MATPROP_SMOOTH_WIDTH_DEFAULT,
         validator=lambda _inst, _attr, value: check_matprop_smooth_width(value),
     )
-    const_properties: bool = False
+    const_properties: bool = attrs.field(
+        default=False,
+        validator=lambda inst, _attr, value: check_mush_buoyancy(
+            inst.mush_buoyancy, inst.cp_blend, value
+        ),
+    )
     const_rho: float = 4000.0
     const_Cp: float = 1000.0
     const_alpha: float = 1e-5
@@ -295,7 +309,7 @@ class MixedPhaseConfig:
         validator=lambda inst, _attr, value: check_melt_viscosity(value, inst.const_properties),
     )
     mush_buoyancy: str = attrs.field(
-        default='mean',
+        default=MUSH_BUOYANCY_DEFAULT,
         validator=lambda inst, _attr, value: check_mush_buoyancy(
             value, inst.cp_blend, inst.const_properties
         ),

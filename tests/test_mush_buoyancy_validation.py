@@ -92,7 +92,9 @@ def test_mush_volume_derivative(validation_plot):
             ax.plot(
                 fraction, reference[row] * 1e6, 'o', fillstyle='none', color=line.get_color()
             )
-        ax.set(xlabel='Melt mass fraction', ylabel=r'$\alpha T/c_p$ [$10^{-6}$ kg K/J]')
+        ax.set(
+            xlabel='Melt mass fraction', ylabel=r'$\alpha T/c_\mathrm{flow}$ [$10^{-6}$ kg K/J]'
+        )
         legend = ax.legend(loc='center left', bbox_to_anchor=(1, 0.5))
         fig.tight_layout()
         fig.canvas.draw()

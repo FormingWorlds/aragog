@@ -22,7 +22,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aragog.config.phases import check_mush_buoyancy
+from aragog.config.phases import MUSH_BUOYANCY_DEFAULT, check_mush_buoyancy
 from aragog.eos.mush import local_buoyancy
 from aragog.eos.table_cache import read_cached_table
 
@@ -722,7 +722,7 @@ class EntropyEOS_JAX(eqx.Module):
         k_solid: float,
         k_liquid: float,
         matprop_smooth_width: float = 0.0,
-        mush_buoyancy: str = 'mean',
+        mush_buoyancy: str = MUSH_BUOYANCY_DEFAULT,
     ) -> PhaseState:
         """Single-pass SPIDER-parity phase evaluation (cp_blend='latent').
 
@@ -816,7 +816,9 @@ class EntropyEOS_JAX(eqx.Module):
                 rho_sol,
                 rho_liq,
                 S_liq - S_sol,
-                dT_phase,
+                T_liq - T_sol,
+                weight=smth,
+                pressure=P,
                 xp=jnp,
             )
 

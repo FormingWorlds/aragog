@@ -32,6 +32,7 @@ from aragog.config.energy import (
 )
 from aragog.config.phases import (
     MATPROP_SMOOTH_WIDTH_WARN_MAX,
+    MUSH_BUOYANCY_DEFAULT,
     R_GAS,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_MODES,
@@ -194,7 +195,7 @@ class PhaseParams(eqx.Module):
     # Melt fractions of Jgrav from the profile inside the cells; static: it picks the program.
     separation_subcell: bool = eqx.field(static=True, default=False)
     separation_follows_temperature: bool = eqx.field(static=True, default=False)
-    mush_buoyancy: str = eqx.field(static=True, default='mean')
+    mush_buoyancy: str = eqx.field(static=True, default=MUSH_BUOYANCY_DEFAULT)
     # 'constant': log10_visc_liquid at every node; 'mgsio3': the law at the P and T of the node.
     melt_viscosity: str = eqx.field(static=True, default=MELT_VISCOSITY_DEFAULT)
 
@@ -226,7 +227,7 @@ class PhaseParams(eqx.Module):
         separation_subcell: bool = False,
         melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
         separation_follows_temperature: bool = False,
-        mush_buoyancy: str = 'mean',
+        mush_buoyancy: str = MUSH_BUOYANCY_DEFAULT,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -1255,6 +1256,8 @@ def compute_mlt(
         if params.mush_buoyancy == 'local'
         else phase_basic.heat_capacity
     )
+    if Cp is None:
+        raise ValueError("mush_buoyancy='local' requires flow_heat_capacity on the phase state")
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
@@ -1381,8 +1384,8 @@ def compute_fluxes(
 ) -> FluxOutput:
     """Compute all heat and mass fluxes from the entropy profile.
 
-    Lid stress depends on a temperature contrast, so it takes the phase expansivity.
-    Thermal diffusivity uses the heat capacity for energy storage.
+    Lid stress depends on a temperature contrast, so it takes the mixture expansivity.
+    Thermal diffusivity uses the same heat capacity as conduction.
 
     This is the physics kernel called by the ODE RHS. It is a pure
     function: no mutation, no side effects, fully JIT-compilable.

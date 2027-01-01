@@ -67,7 +67,7 @@ def test_compiled_mush_law(follow):
 
 @pytest.mark.physics_invariant
 def test_cvode_program_follows_buoyancy():
-    """Compare two compiled laws, then repeat mean with the cached right-hand side."""
+    """Compare two compiled laws, then check that a repeat of mean gives identical arrays."""
     pytest.importorskip('jax')
     from aragog.jax.phase import PhaseParams
     from tests.test_cvode_jax_programs import _evaluate

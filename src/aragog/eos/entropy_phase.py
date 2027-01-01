@@ -17,6 +17,7 @@ import numpy as np
 import numpy.typing as npt
 
 from aragog.config.phases import (
+    MUSH_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_MODES,
     SEPARATION_VISCOSITY_DEFAULT,
@@ -161,7 +162,7 @@ class EntropyPhaseEvaluator:
         rheology: SolidRheologyParams | dict | None = None,
         defer_rheology_viscosity: bool = False,
         melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
-        mush_buoyancy: str = 'mean',
+        mush_buoyancy: str = MUSH_BUOYANCY_DEFAULT,
     ):
         self._eos = entropy_eos
         self._g = gravitational_acceleration
@@ -414,7 +415,9 @@ class EntropyPhaseEvaluator:
                 rho_sol,
                 rho_liq,
                 S_liq - S_sol,
-                dT_phase,
+                T_liq - T_sol,
+                weight=np.where(np.isfinite(S_arr), smth, 0.0),
+                pressure=P_arr,
                 xp=np,
             )
 
@@ -497,6 +500,7 @@ class EntropyPhaseEvaluator:
                 '_temperature_slope',
                 '_density',
                 '_heat_capacity',
+                '_flow_heat_capacity',
                 '_thermal_expansivity',
                 '_dTdPs_val',
                 '_thermal_conductivity_val',

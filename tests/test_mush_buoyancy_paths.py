@@ -243,6 +243,9 @@ def test_zero_mush_weight(monkeypatch):
             return result
 
         monkeypatch.setattr(type(table), '_lookup_at_phase_boundary', lookup)
+    cold = eos._lookup_at_phase_boundary('temperature', pressure, 'solid')
+    hot = eos._lookup_at_phase_boundary('temperature', pressure, 'melt')
+    assert np.all((liquid - solid) * cold / (hot - cold) < 100.0)
     reference = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=0.0)
     local = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=0.0, mush_buoyancy='local')
     for phase in (reference, local):
@@ -256,3 +259,22 @@ def test_zero_mush_weight(monkeypatch):
         assert np.isfinite(expected).all()
         np.testing.assert_array_equal(getattr(local, name)(), expected)
         np.testing.assert_allclose(getattr(result, name), expected, rtol=1e-10, atol=0.0)
+
+
+def test_local_mantle_step():
+    """Advance a partly molten mantle and check that its flow law remains local."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters, _pick_mushy_S
+
+    eos = entropy_eos_copy()
+    params = _build_mushy_parameters(solver_method='bdf', n_nodes=12, end_time=2.0)
+    params.phase_mixed.mush_buoyancy = 'local'
+    solver = EntropySolver(params, entropy_eos=eos)
+    solver.initialize()
+    solver.set_initial_entropy(_pick_mushy_S(eos))
+    solver.solve()
+    result = solver._solution
+    assert result.success and result.t[-1] > result.t[0]
+    assert np.isfinite(result.y).all()
+    phase = solver.state.phase_staggered
+    assert not np.allclose(phase.heat_capacity(), phase.flow_heat_capacity(), rtol=1e-3)

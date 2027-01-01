@@ -81,7 +81,7 @@ def _layer_reference(s, fraction, flux, viscosity, viscous):
 def _gradients(tables, viscous):
     """Compare both laws with the same prescribed luminosity and viscosity."""
     solver = _column(tables, False, 20)
-    # The enthalpy grid spans both phase tables. Require every slope lookup to lie inside its own table.
+    # The enthalpy table spans both entropy grids. Check each slope on its own grid.
     solver.entropy_eos.strict_range = True
     p = solver.parameters
     p.energy.mlt_switch_width = 0.0

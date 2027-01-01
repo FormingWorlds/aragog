@@ -15,6 +15,15 @@ from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
+@pytest.fixture(scope='module')
+def phase_params_type():
+    """Import the optional compiled solver once before the examples run."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import PhaseParams
+
+    return PhaseParams
+
+
 @given(
     st.one_of(
         st.none(),
@@ -31,11 +40,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 @example(float('nan'))
 @example(float('inf'))
 @example('LOCAL')
-def test_unknown_buoyancy_law(value):
+def test_unknown_buoyancy_law(phase_params_type, value):
     """Refuse invalid names and non-string values at each public entry point."""
-    pytest.importorskip('jax')
-    from aragog.jax.phase import PhaseParams
-
     mixed = _build_mushy_parameters(solver_method='bdf').phase_mixed
     error = ValueError if isinstance(value, str) else TypeError
     with pytest.raises(error, match='mush_buoyancy'):
@@ -45,7 +51,7 @@ def test_unknown_buoyancy_law(value):
     with pytest.raises(error, match='mush_buoyancy'):
         EntropyPhaseEvaluator(None, 10.0, mush_buoyancy=value)
     with pytest.raises(error, match='mush_buoyancy'):
-        PhaseParams(mush_buoyancy=value)
+        phase_params_type(mush_buoyancy=value)
 
 
 @pytest.mark.parametrize('option', [{'const_properties': True}, {'cp_blend': 'linear'}])
