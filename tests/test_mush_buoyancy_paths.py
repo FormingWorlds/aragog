@@ -463,3 +463,32 @@ def test_local_mesh_requires_phase_tables():
     params.phase_mixed.mush_buoyancy = 'local'
     with pytest.raises(ValueError, match='mush_buoyancy.*local.*table'):
         EntropySolver(params).initialize()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('law', ['mean', 'local'])
+def test_reset_preserves_entropy_at_equal_mass(law):
+    """A linear profile in enclosed mass retains its slope in J/kg/K after expansion."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters
+
+    params = _build_mushy_parameters(solver_method='bdf', n_nodes=12)
+    params.phase_mixed.mush_buoyancy = law
+    solver = EntropySolver(params, entropy_eos=entropy_eos_copy())
+    solver.initialize()
+
+    def profile():
+        """Return specific entropy in J/kg/K between the first and last cell centres."""
+        mass = solver.staggered_mass_coordinates**3
+        return 3100.0 - 400.0 * (mass - mass[0]) / (mass[-1] - mass[0])
+
+    initial = profile()
+    solver.set_initial_entropy(initial)
+    params.mesh.outer_radius *= 1.02
+    solver.reset()
+    expected = profile()
+    assert np.max(np.abs(expected - initial)) > 1.0
+    solver.set_initial_entropy(initial)
+    np.testing.assert_allclose(solver._S0, expected, rtol=8 * np.finfo(float).eps, atol=0)
+    solver.set_initial_entropy(initial)
+    np.testing.assert_array_equal(solver._S0, initial)
