@@ -538,7 +538,15 @@ def solid_weight(X, xp=np):
     return 1.0 - xp.clip(X / LID_SOLID_WIDTH, 0.0, 1.0)
 
 
-def crust_link_change(X, T, r_stag, r_basic, delta, k, F_cond, xp=np):
+def crust_weights(X, xp=np):
+    """Weights [0, 1] of the crust at the faces 2 to N - 1: 1 where all cells above are solid.
+
+    ``X`` as in :func:`crust_link_change`. Each weight depends on every cell above its face.
+    """
+    return xp.cumprod(solid_weight(X, xp)[::-1])[::-1][2:]
+
+
+def crust_link_change(X, T, r_stag, r_basic, delta, k, F_cond, xp=np, *, weights=None):
     """Change [W/m^2] of the flux at the interior faces from the conduction inside the crust.
 
     The crust is the lid and the solid cells below it. A solid cell conducts to the centre of a
@@ -565,6 +573,8 @@ def crust_link_change(X, T, r_stag, r_basic, delta, k, F_cond, xp=np):
         Conductive flux of the mesh at the faces [W/m^2].
     xp : module
         ``numpy`` or ``jax.numpy``.
+    weights : array, shape (N - 2,), or None
+        :func:`crust_weights`, held by a caller; None computes them.
 
     Returns
     -------
@@ -572,7 +582,7 @@ def crust_link_change(X, T, r_stag, r_basic, delta, k, F_cond, xp=np):
         The change at the faces 2 to N - 1.
     """
     solid = solid_weight(X, xp)
-    crust = xp.cumprod(solid[::-1])[::-1]  # solid without a gap up to the surface
+    weights = crust_weights(X, xp) if weights is None else weights
     X = xp.maximum(X, 0.0)
     x = 1.0 - xp.clip(X[1:-1] / xp.maximum(X[:-2], 1.0e-3), 0.0, 1.0)
     dr = xp.diff(r_basic)
@@ -580,7 +590,7 @@ def crust_link_change(X, T, r_stag, r_basic, delta, k, F_cond, xp=np):
     up = xp.append(up[:-1], xp.maximum(dr[-1] - delta, 1.0e-3))
     low = r_basic[2:-1] - r_stag[1:-1]
     per_length = solid[1:-1] / (up + low) + (1.0 - solid[1:-1]) / (up + x * dr[1:-1])
-    return crust[2:] * (k * (T[1:-1] - T[2:]) * per_length - F_cond[2:-1])
+    return weights * (k * (T[1:-1] - T[2:]) * per_length - F_cond[2:-1])
 
 
 def stefan_rate(

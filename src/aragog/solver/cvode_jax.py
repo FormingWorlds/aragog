@@ -248,11 +248,11 @@ def _args_from_data(
     return args if budget is None else args + (budget, *data[8:])
 
 
-def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, lid_shift=None):
+def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, *lid_shift):
     """Nondimensional RHS of the state ``y_nd`` at time ``t_nd``; ``consts`` holds the phase
     parameters, the EOS and the core_module budget (None in the other modes). With
-    ``lid_shift`` (core_module, lid stress law) also the numbers of ``LID_SHARED``, which the
-    rates then take as held values plus this shift."""
+    ``lid_shift`` (core_module, lid stress law) also the numbers of ``LID_SHARED`` and the crust
+    weights of the sub-grid lid, which the rates then take as held values plus these shifts."""
     from aragog.jax import solver as js
 
     rhs = {
@@ -264,10 +264,10 @@ def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, lid_shift=None
     state_scale_jax, rhs_scale_jax, t_ref_jax, offset_jax = data[4:8]
     args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
     t_phys, y_phys = t_nd * t_ref_jax, y_nd * state_scale_jax + offset_jax
-    if lid_shift is None:
+    if not lid_shift:
         return rhs(t_phys, y_phys, args_tuple) * rhs_scale_jax
-    parts = js._dSdt_core_module_parts(t_phys, y_phys, args_tuple, lid_shift)
-    return parts.rate * rhs_scale_jax, parts.lid_shared
+    parts = js._dSdt_core_module_parts(t_phys, y_phys, args_tuple, *lid_shift)
+    return parts.rate * rhs_scale_jax, parts.lid_shared, parts.crust
 
 
 def _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves, *lid_shift):
@@ -300,12 +300,14 @@ def _lid_stress(phase_params) -> bool:
 
 def _is_local(n_cells, lid_params, shell, phase_params, core_bc_mode) -> bool:
     """Whether each rate depends only on the states of ``_local_support`` and, in core_module
-    with a rheological lid base, on the numbers of ``LID_SHARED``. The sub-grid lid, the shell of
-    a stratified core and the other forms of the lid stress law couple many cells."""
-    stress_law_fits = not _lid_stress(phase_params) or (
-        core_bc_mode == 'core_module' and phase_params.rheology.lid_base_mode == 'rheological'
-    )
-    return n_cells >= 3 and lid_params is None and shell is None and stress_law_fits
+    with a rheological lid base, on the numbers of ``LID_SHARED`` and the crust weights of the
+    sub-grid lid. A sub-grid lid without that stress law, the shell of a stratified core and the
+    other forms of the law couple many cells."""
+    known = lid_params is None
+    if _lid_stress(phase_params):
+        base = phase_params.rheology.lid_base_mode
+        known = core_bc_mode == 'core_module' and base == 'rheological'
+    return n_cells >= 3 and shell is None and known
 
 
 def _reach(phase_params) -> int:
@@ -314,7 +316,7 @@ def _reach(phase_params) -> int:
     return 2 if _lid_stress(phase_params) else 1
 
 
-def _local_support(core_bc_mode, size, reach=1, lid_stress=False):
+def _local_support(core_bc_mode, size, reach=1, lid_stress=False, lid=False):
     """The Jacobian entries that can differ from 0, and groups of states that share no rate.
 
     A cell exchanges heat through its 2 faces, so its rate depends on itself and on ``reach``
@@ -323,7 +325,9 @@ def _local_support(core_bc_mode, size, reach=1, lid_stress=False):
     with cell ``reach + 1``. In core_module they can also depend on the top cell via the critical
     Rayleigh number. Give that cell and the core temperature separate groups. With the lid stress
     law the mask of the second face takes the CMB slope, so the rate of cell 1 depends on it, and
-    the slope shares the group of cell ``reach + 2``.
+    the slope shares the group of cell ``reach + 2``. The 2 states of the sub-grid lid act on the
+    top cell and on each other, and the thickness also on the cell below it; both lid rates read
+    the 3 top cells. The 2 states share the groups of the cells that these rates do not read.
 
     Parameters
     ----------
@@ -335,6 +339,8 @@ def _local_support(core_bc_mode, size, reach=1, lid_stress=False):
         1 or 2, from :func:`_reach`.
     lid_stress : bool
         The lid stress law in core_module, with ``reach`` 2.
+    lid : bool
+        The sub-grid lid, whose thickness and energy are the last 2 states (with ``lid_stress``).
 
     Returns
     -------
@@ -344,8 +350,8 @@ def _local_support(core_bc_mode, size, reach=1, lid_stress=False):
         Group of each state. No rate depends on 2 states of a group, so 1 forward product gives
         all their columns (Gebremedhin et al. 2008, doi:10.1007/978-3-540-68942-3_29, sect. 3).
     """
-    n = size - _JAX_N_EXTRA[core_bc_mode]
-    core = list(range(n, size))
+    n = size - _JAX_N_EXTRA[core_bc_mode] - 2 * lid
+    core = list(range(n, n + _JAX_N_EXTRA[core_bc_mode]))
     top = [n - 1] if core_bc_mode == 'core_module' else []
     row, column = np.indices((size, size))
     depends = (abs(row - column) <= reach) & (row < n) & (column < n)
@@ -357,38 +363,60 @@ def _local_support(core_bc_mode, size, reach=1, lid_stress=False):
     if lid_stress:
         depends[1, n] = True
         group[n] = reach + 2
+    if lid:
+        delta, energy = size - 2, size - 1
+        depends[np.ix_([n - 1, delta, energy], [n - 3, n - 2, n - 1, delta, energy])] = True
+        depends[n - 2, delta] = True
+        group[[delta, energy]] = (n - 1) % width, (n - 5) % width
     assert all(depends[:, group == k].sum(axis=1).max() <= 1 for k in set(group))
     return *np.nonzero(depends), group
 
 
-def _lid_products(rates, y, seeds):
-    """The 2 terms of the Jacobian of rates f(y, z(y)) with the numbers z of ``LID_SHARED``.
+def _lid_products(rates, y, seeds, n_faces):
+    """The 2 terms of the Jacobian of rates f(y, z(y), c(y)) with the numbers z of ``LID_SHARED``
+    and the crust weights c of the sub-grid lid (:func:`aragog.surface_lid.crust_weights`).
 
     Parameters
     ----------
     rates : Callable
-        ``(f, z) = rates(y, shift)``, with f at the held numbers z plus ``shift``.
+        ``(f, z, c) = rates(y, z_shift, c_shift)``, with f at the held numbers plus ``z_shift``
+        and the held weights plus ``c_shift``. The weight of the top face is not held.
     y : Array, shape (size,)
         Nondimensional state.
     seeds : Array, shape (groups, size)
-        Directions for the derivative by y at held z.
+        Directions for the derivative by y at held z and c.
+    n_faces : int
+        Number of held crust weights, those of the faces 2 to ``n_faces + 1``; 0 without a lid.
 
     Returns
     -------
     products : Array, shape (groups, size)
         ``df/dy`` along each seed, from 1 forward product each.
     coupling : Array, shape (size, size)
-        ``df/dz @ dz/dy``, from 1 forward and 1 reverse product per number.
+        ``df/dz @ dz/dy + df/dc @ dc/dy``: 1 forward and 1 reverse product per number, and 2
+        forward products for all weights, since a weight acts only on the 2 cells of its face.
     """
     import jax
     import jax.numpy as jnp
 
-    shift = jnp.zeros(len(LID_SHARED))
-    dz_dy = jax.jacrev(lambda y: rates(y, shift)[1])(y)
-    _, forward = jax.linearize(lambda *x: rates(*x)[0], y, shift)
-    products = jax.vmap(forward, (0, None))(seeds, jnp.zeros_like(shift))
-    df_dz = jax.vmap(forward, (None, 0), 1)(jnp.zeros_like(y), jnp.eye(shift.size))
-    return products, df_dz @ dz_dy
+    shifts = jnp.zeros(len(LID_SHARED)), jnp.zeros(n_faces)
+    parity = np.arange(n_faces) % 2
+    directions = [seeds, np.eye(len(LID_SHARED))]
+    if n_faces:
+        directions.append(np.array([parity == 0, parity == 1], dtype=float))
+    inputs = np.cumsum([y.size, len(LID_SHARED)])
+    _, forward = jax.linearize(
+        lambda x: rates(*jnp.split(x, inputs))[0], jnp.concatenate([y, *shifts])
+    )
+    out = jax.vmap(forward)(jax.scipy.linalg.block_diag(*directions))
+    products, by_number, by_face = jnp.split(out, np.cumsum([len(seeds), len(LID_SHARED)]))
+    coupling = by_number.T @ jax.jacrev(lambda y: rates(y, *shifts)[1])(y)
+    if n_faces:
+        weights = jax.jacfwd(lambda y: rates(y, *shifts)[2][:-1])(y)
+        # a weight acts on the cells below and above its face
+        for cell in (np.arange(n_faces) + 1, np.arange(n_faces) + 2):
+            coupling = coupling.at[cell].add(by_face[parity, cell][:, None] * weights)
+    return products, coupling
 
 
 def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe, *leaves):
@@ -414,12 +442,14 @@ def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe
     def product(vector):
         return jax.jvp(rates, (y_nd,), (vector,))[1]
 
-    phase_params = jax.tree.unflatten(layout[0], range(layout[0].num_leaves))[1]
+    data, phase_params, *_ = jax.tree.unflatten(layout[0], range(layout[0].num_leaves))
     lid_stress, reach = _lid_stress(phase_params), _reach(phase_params)
-    rows, columns, group = _local_support(core_bc_mode, y_nd.size, reach, lid_stress)
+    lid = lid_stress and data[1].lid is not None
+    rows, columns, group = _local_support(core_bc_mode, y_nd.size, reach, lid_stress, lid)
     seeds = (group == np.arange(group.max() + 1)[:, None]).astype(float)
     if lid_stress:
-        products, coupling = _lid_products(rates, y_nd, seeds)
+        # the cells without the 4 other states, less the 2 basal faces and the top one
+        products, coupling = _lid_products(rates, y_nd, seeds, y_nd.size - 7 if lid else 0)
         along_probe = product(probe)
     else:
         products = jax.vmap(product)(jnp.vstack([seeds, probe]))
