@@ -203,7 +203,8 @@ def test_scalar_pressure_with_column_entropy():
     assert phase.flow_heat_capacity()[0] < phase.heat_capacity()[0]
 
 
-def test_local_entropy_domain_error():
+@pytest.mark.parametrize('width', [0.0, 0.01])
+def test_local_entropy_domain_error(width):
     """Report a NaN in the entropy profile before the volume identity."""
     from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 
@@ -213,7 +214,7 @@ def test_local_entropy_domain_error():
     entropy[1] = np.nan
     assert np.isfinite(entropy[0])
     for mode in ('mean', 'local'):
-        phase = EntropyPhaseEvaluator(eos, 10.0, mush_buoyancy=mode)
+        phase = EntropyPhaseEvaluator(eos, 10.0, mush_buoyancy=mode, matprop_smooth_width=width)
         phase.set_pressure(pressure)
         phase.set_entropy(entropy)
         with pytest.raises(RuntimeError, match='Entropy out of EOS table domain at 1 nodes'):
@@ -221,38 +222,29 @@ def test_local_entropy_domain_error():
 
 
 @pytest.mark.physics_invariant
-def test_zero_mush_weight(monkeypatch):
-    """Keep pure cells finite when the unused mixture would reach the heat capacity floor."""
+@pytest.mark.parametrize('width', [0.0, 0.01])
+def test_zero_mush_weight(monkeypatch, width):
+    """A zero liquidus density must not affect either pure phase at zero weight."""
     pytest.importorskip('jax')
     from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 
     eos = entropy_eos_copy()
     compiled = entropy_eos_jax()
-    pressure = np.array([20e9, 20e9])
+    pressure = np.full(2, 20e9)
     solid = eos.solidus_entropy(pressure)
     liquid = eos.liquidus_entropy(pressure)
-    entropy = np.array([solid[0] - 10.0, liquid[1] + 10.0])
-    for table in (eos, compiled):
-        original = type(table)._lookup_at_phase_boundary
-
-        def lookup(self, name, p, phase, original=original):
-            """Increase the temperature interval [K] only in the mixture."""
-            result = original(self, name, p, phase)
-            if name == 'temperature' and phase == 'melt':
-                return result + 1e6
-            return result
-
-        monkeypatch.setattr(type(table), '_lookup_at_phase_boundary', lookup)
-    cold = eos._lookup_at_phase_boundary('temperature', pressure, 'solid')
-    hot = eos._lookup_at_phase_boundary('temperature', pressure, 'melt')
-    assert np.all((liquid - solid) * cold / (hot - cold) < 100.0)
-    reference = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=0.0)
-    local = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=0.0, mush_buoyancy='local')
-    for phase in (reference, local):
-        phase.set_pressure(pressure)
-        phase.set_entropy(entropy)
-        phase.update()
-    result = compiled.compute_phase_state(pressure, entropy, 4.0, 4.0, mush_buoyancy='local')
+    entropy = solid + np.array([-0.25, 1.25]) * (liquid - solid)
+    reference = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=width)
+    reference.set_pressure(pressure)
+    reference.set_entropy(entropy)
+    reference.update()
+    _zero_melt_property(monkeypatch, eos, compiled, 'density')
+    local = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=width, mush_buoyancy='local')
+    local.set_pressure(pressure)
+    local.set_entropy(entropy)
+    with np.errstate(divide='raise', invalid='raise'):
+        local.update()
+    result = compiled.compute_phase_state(pressure, entropy, 4.0, 4.0, width, 'local')
     np.testing.assert_array_equal(result.smth, [0.0, 0.0])
     for name in ('thermal_expansivity', 'flow_heat_capacity', 'dTdPs'):
         expected = getattr(reference, name)()
@@ -261,8 +253,51 @@ def test_zero_mush_weight(monkeypatch):
         np.testing.assert_allclose(getattr(result, name), expected, rtol=1e-10, atol=0.0)
 
 
+def _zero_melt_property(monkeypatch, eos, compiled, prop):
+    """Set one property to zero only in the liquidus lookup."""
+    for table in (eos, compiled):
+        original = type(table)._lookup_at_phase_boundary
+
+        def lookup(self, name, p, phase, original=original):
+            """Leave both single-phase tables intact."""
+            result = original(self, name, p, phase)
+            return result * 0.0 if name == prop and phase == 'melt' else result
+
+        monkeypatch.setattr(type(table), '_lookup_at_phase_boundary', lookup)
+        assert table._lookup_at_phase_boundary(prop, np.array([20e9]), 'melt')[0] == 0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('fraction', [-0.1, 0.0, 0.5, 1.1])
+def test_inverted_melting_range(monkeypatch, fraction):
+    """Reject a reversed temperature interval even in the tails of the phase blend."""
+    jax = pytest.importorskip('jax')
+    from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+
+    eos = entropy_eos_copy()
+    compiled = entropy_eos_jax()
+    pressure = np.array([20e9])
+    solid = eos.solidus_entropy(pressure)
+    entropy = solid + fraction * (eos.liquidus_entropy(pressure) - solid)
+    _zero_melt_property(monkeypatch, eos, compiled, 'temperature')
+    phase = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=0.01, mush_buoyancy='local')
+    phase.set_pressure(pressure)
+    phase.set_entropy(entropy)
+    with pytest.raises(ValueError, match='mush_buoyancy.*dT=-'):
+        phase.update()
+
+    @jax.jit
+    def evaluate(p, s):
+        """Use the compiled evaluator on the altered table."""
+        return compiled.compute_phase_state(p, s, 4.0, 4.0, 0.01, 'local')
+
+    result = evaluate(pressure, entropy)
+    assert 0.0 < result.smth[0] <= 1.0
+    assert np.isnan(result.flow_heat_capacity[0]) and np.isnan(result.dTdPs[0])
+
+
 def test_local_mantle_step():
-    """Advance a partly molten mantle and check that its flow law remains local."""
+    """Advance a partly molten mantle and check that the heat capacities differ."""
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters, _pick_mushy_S
 
