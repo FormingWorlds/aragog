@@ -184,12 +184,19 @@ def lid_growth_rate(
     return speed, q_b - rho * speed * dh, active_stop
 
 
-def growth_limited_with_melt(delta, h_top, melt, stop):
+def growth_limited_with_melt(delta, h_top, melt, stop, drive):
     """Return whether the upper stop acts while the top cell still has melt.
 
-    The lid and cell thicknesses are in m. The melt fraction and the stop
-    factor are dimensionless.
+    The lid and cell thicknesses are in m. The melt indicator is the
+    entropy above the solidus [J/kg/K]. The stop factor is dimensionless.
+    The drive is the basal flux minus the conductive and convective
+    supply [W/m²] before either stop acts.
     """
     from aragog.surface_lid import LID_CAP_FRAC, LID_CAP_WIDTH
 
-    return (delta > (LID_CAP_FRAC - LID_CAP_WIDTH) * h_top) & (melt > 0.0) & (stop < 1.0)
+    return (
+        (drive > 0.0)
+        & (delta > (LID_CAP_FRAC - LID_CAP_WIDTH) * h_top)
+        & (melt > 0.0)
+        & (stop < 1.0)
+    )

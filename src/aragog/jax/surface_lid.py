@@ -211,6 +211,8 @@ def _implicit_root(root, residual):
     parameters that ``residual`` closes over."""
     root = jax.lax.stop_gradient(root)
     slope = jax.lax.stop_gradient(jax.grad(residual)(root))
+    # A grey surface at the base temperature gives zero slope on the unused profile branch.
+    slope = jnp.where(slope == 0.0, 1.0, slope)
     return root - (residual(root) - jax.lax.stop_gradient(residual(root))) / slope
 
 

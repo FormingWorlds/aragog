@@ -463,6 +463,8 @@ def test_flag_names_only_the_upper_limit():
     from aragog.lid_supply import growth_limited_with_melt
 
     upper = (sl.LID_CAP_FRAC - 0.5 * sl.LID_CAP_WIDTH) * 100.0
-    assert growth_limited_with_melt(upper, 100.0, 0.1, 0.5)
+    assert growth_limited_with_melt(upper, 100.0, 0.1, 0.5, drive=1.0)
+    for drive in (0.0, -1.0):
+        assert not growth_limited_with_melt(upper, 100.0, 0.1, 0.5, drive=drive)
     for delta, melt, stop in ((0.01, 0.1, 0.5), (upper, 0.0, 0.5), (upper, 0.1, 1.0)):
-        assert not growth_limited_with_melt(delta, 100.0, melt, stop)
+        assert not growth_limited_with_melt(delta, 100.0, melt, stop, drive=1.0)

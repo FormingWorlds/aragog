@@ -24,6 +24,13 @@ F, G, P = 1.95, 200.0, 0.5
 CASES = [(1e-7, 0.03), (1e-6, 0.04), (1e-4, 0.05), (0.01, 0.06), (0.5, 0.03)]
 
 
+def _jax64():
+    """Use double precision even when the balance runs without the JAX solver."""
+    jax = pytest.importorskip('jax')
+    jax.config.update('jax_enable_x64', True)
+    return jax
+
+
 @pytest.fixture(scope='module')
 def column():
     """Entropy tables and solidus [K] of the upper cell."""
@@ -246,7 +253,7 @@ def test_each_side_finds_every_stable_cover(
 def test_a_closed_lid_beside_warm_melt_is_stable_down_to_a_small_flux(flux, excess, gl):
     """The fold lies at an open part of 1e-11. The closed lid conducts the whole flux, and the
     compiled law has a finite derivative there."""
-    jax = pytest.importorskip('jax')
+    jax = _jax64()
     from aragog.lid_balance import SurfaceLaw, balance
 
     law = SurfaceLaw(flux, 0.0, G, 0.0, excess, 1.0, 1.0, 4.0 / 0.02)
@@ -381,7 +388,7 @@ def test_jax_uses_the_same_closed_surface(column, weight, depth):
 )
 def test_jax_derivative_matches_perturbations_on_both_branches(point, step):
     """Differentiate the cover as well as the fluxes, away from either turning point."""
-    jax = pytest.importorskip('jax')
+    jax = _jax64()
     import jax.numpy as jnp
 
     from aragog.lid_balance import SurfaceLaw, balance

@@ -405,6 +405,7 @@ class _LidEval:
     rates: '_lid.LidRates'
     surf: '_lid.LidSurface'
     F_b: float
+    growth_drive: float  # q_b minus the heat supply before the thickness stops [W/m²]
     m_lid: float
     S_f: float
     S_b: float
@@ -4446,7 +4447,11 @@ class EntropySolver:
             self._lid_supply is not None
             and ev.rates.w > 0.0
             and _supply.growth_limited_with_melt(
-                ev.delta, self._lid_h_top, ev.S_f - self._lid_S_sol, ev.rates.stop
+                ev.delta,
+                self._lid_h_top,
+                ev.S_f - self._lid_S_sol,
+                ev.rates.stop,
+                ev.growth_drive,
             )
         )
 
@@ -4849,6 +4854,7 @@ class EntropySolver:
             law=law,
             surf=surf,
             F_b=F_b if supply is None else rates.F_base,
+            growth_drive=surf.q_b - F_b,
             m_lid=delta * self._lid_hv.profile_density(surf.s, surf.profile_top, base['T_b']),
             H_b=H_b,
             H_f=H_f,
