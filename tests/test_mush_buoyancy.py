@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 
 from aragog.config.phases import MixedPhaseConfig
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
-from aragog.eos.mush import local_buoyancy
+from aragog.eos.mush import check_mush_table, local_buoyancy
 from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -87,11 +87,10 @@ def test_volume_identity_excludes_a_wrong_density_contrast():
         rho = 48000 / 13
         alpha = (solid - liquid) / (500 * rho)
         args = (2000.0, rho, solid, liquid, 1000.0, 500.0)
-        with pytest.raises(ValueError, match='volume derivative'):
-            local_buoyancy(np.array([-alpha]), *args, xp=np)
-        biased = alpha * (1.0 + 1e-6)
-        with pytest.raises(ValueError, match='volume derivative'):
-            local_buoyancy(np.array([biased]), *args, xp=np)
+        biased = alpha * (1.0 + 1e-12)
+        for wrong in (-alpha, biased):
+            with pytest.raises(ValueError, match='volume derivative'):
+                local_buoyancy(np.array([wrong]), *args, xp=np)
         trial = jnp.asarray([alpha, -alpha, np.nan, biased])
         expansion, cp = local_buoyancy(trial, *args, xp=jnp)
         for field in (expansion, cp):
@@ -252,47 +251,62 @@ def test_zero_weight_excludes_nonfinite_mixture():
 
 @pytest.mark.physics_invariant
 @pytest.mark.usefixtures('phase_params_type')
-def test_small_density_contrast():
-    """Resolve the sign near equal densities without a relative test on a tiny difference."""
+@pytest.mark.parametrize('solid,liquid', [(4000.0, 3999.999), (3999.999, 4000.0)])
+def test_small_density_contrast(solid, liquid):
+    """Check both signs of the volume derivative at half melt with densities in kg/m^3."""
     jnp = pytest.importorskip('jax.numpy')
-    solid, liquid = 4000.0, 3999.999
     rho = 2.0 * solid * liquid / (solid + liquid)
     alpha = (solid - liquid) / (500.0 * rho)
+    # At equal phase masses, rho times the specific volume difference reduces to this ratio.
+    expected = 2 * (solid - liquid) / (solid + liquid) / 1000.0
+    args = (2000.0, rho, solid, liquid, 1000.0, 500.0)
+    with pytest.raises(ValueError, match='volume derivative'):
+        local_buoyancy(-alpha, *args, xp=np)
     for xp in (np, jnp):
-        a, cp = local_buoyancy(alpha, 2000.0, rho, solid, liquid, 1000.0, 500.0, xp=xp)
-        expected = 2 * (solid - liquid) / (solid + liquid) / 1000.0
+        a, cp = local_buoyancy(alpha, *args, xp=xp)
         assert float(cp) == pytest.approx(4000.0)
         assert float(a * 2000.0 / cp) == pytest.approx(expected, rel=1e-14, abs=0.0)
 
 
-@pytest.mark.physics_invariant
 @pytest.mark.usefixtures('phase_params_type')
-@pytest.mark.parametrize('rho,phase', [(3500.0, np.inf), (1e308, 1.0)])
-def test_nonfinite_volume_terms(rho, phase):
-    """Reject infinite phase densities and an overflow of both the product and its bound."""
+@pytest.mark.parametrize(
+    'rho,solid,liquid,reason',
+    [
+        (3500.0, np.inf, np.inf, 'invalid phase or mixture density'),
+        (3500.0, np.inf, 3500.0, 'invalid phase or mixture density'),
+        (3500.0, 3500.0, np.inf, 'invalid phase or mixture density'),
+        (np.inf, 3500.0, 3500.0, 'invalid phase or mixture density'),
+        (1e308, 1.0, 1.0, 'inconsistent or non-finite terms'),
+        (1e308, 2.0, 1.0, 'inconsistent or non-finite terms'),
+    ],
+)
+def test_nonfinite_volume_terms(rho, solid, liquid, reason):
+    """Reject infinite densities and overflow of the volume terms."""
     jnp = pytest.importorskip('jax.numpy')
-    args = (0.0 if np.isinf(phase) else 1.0, 100.0, rho, phase, phase, 1.0, 1.0)
-    with pytest.raises(ValueError, match='volume derivative'):
-        local_buoyancy(*map(np.float64, args), xp=np)
-    for field in local_buoyancy(*map(jnp.asarray, args), xp=jnp):
+    args = (1.0, 1000.0, rho, solid, liquid, 0.1, 1.0)
+    with pytest.raises(ValueError, match=reason):
+        local_buoyancy(*args, xp=np)
+    for field in local_buoyancy(*args, xp=jnp):
         assert np.isnan(field)
 
 
-@pytest.mark.physics_invariant
 def test_mesh_property_limits():
-    """Accept exact lower bounds and report the first invalid node, even at overflow."""
+    """Accept the lower bounds and report the first invalid node at its pressure in Pa."""
     from types import SimpleNamespace
 
-    from aragog.eos.mush import check_mush_table
-
     pressure = np.array([3e9, 2e9, 1e9])
-    density = np.ones(3)
-    span = np.full(3, 100.0)
-    temperature = {'solid': np.full(3, 1000.0), 'melt': np.full(3, 2000.0)}
+    density = {'solid': np.ones(3), 'melt': np.ones(3)}
+    # The first node has Cp = 100 J/kg/K at the solidus. The others test dS and dT.
+    span = np.array([100.0, 1e-10, 1000.0])
+    temperature = {
+        'solid': np.array([1000.0, 1000.0, 1e-10]),
+        'melt': np.array([2000.0, 1000.0 + 5e-10, 2e-10]),
+    }
 
     def lookup(name, p, phase):
-        """Return the density in kg/m³ or the phase temperature in K."""
-        return density if name == 'density' else temperature[phase]
+        """Return the density in kg/m^3 or the phase temperature in K."""
+        np.testing.assert_array_equal(p, pressure)
+        return {'density': density, 'temperature': temperature}[name][phase]
 
     table = SimpleNamespace(
         _lookup_at_phase_boundary=lookup,
@@ -300,10 +314,18 @@ def test_mesh_property_limits():
         liquidus_entropy=lambda p: span,
     )
     check_mush_table(table, pressure, 'basic')
-    density[1:] = 0.5
-    with pytest.raises(ValueError, match='basic node 1 .*solid density'):
+    for phase in ('solid', 'melt'):
+        density[phase][1:] = 0.5
+        message = rf'basic node 1 at P=2000000000[.]0 Pa has {phase} density=0[.]5'
+        with pytest.raises(ValueError, match=message):
+            check_mush_table(table, pressure, 'basic')
+        density[phase][1:] = 1.0
+    span[0] = 50.0
+    with pytest.raises(ValueError, match='basic node 0 .*solidus flow Cp=50'):
         check_mush_table(table, pressure, 'basic')
-    density[1:] = 1.0
-    span[2] = 1e308
-    with pytest.raises(ValueError, match='basic node 2 .*liquidus flow Cp=inf'):
+    span[0] = 1e308
+    with (
+        np.errstate(over='raise'),
+        pytest.raises(ValueError, match='basic node 0 .*liquidus flow Cp=inf'),
+    ):
         check_mush_table(table, pressure, 'basic')
