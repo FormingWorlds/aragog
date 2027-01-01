@@ -252,8 +252,8 @@ def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, *lid_shift):
     """Nondimensional RHS of the state ``y_nd`` at time ``t_nd``; ``consts`` holds the phase
     parameters, the EOS and the core_module budget (None in the other modes). With
     ``lid_shift`` (core_module, lid stress law) the rates take the numbers of ``LID_SHARED`` and
-    the crust weights of the sub-grid lid as held values plus these 2 shifts, and the result also
-    has these numbers, not held."""
+    the crust weights of the sub-grid lid, without the one of the top interior face, as held
+    values plus these 2 shifts. The result is then the rates and the numbers, not held."""
     from aragog.jax import solver as js
 
     rhs = {
@@ -392,7 +392,7 @@ def _lid_products(rates, y, seeds, crust=None):
     seeds : Array, shape (groups, size)
         Directions for the derivative by y at held z and c.
     crust : Callable or None
-        The held weights ``c(y)``, those of the faces from 2 up; None without a sub-grid lid.
+        The held weights ``c(y)`` of the faces 2 to n - 2 of n cells; None without a sub-grid lid.
 
     Returns
     -------
@@ -413,10 +413,10 @@ def _lid_products(rates, y, seeds, crust=None):
     df_dz = jax.vmap(forward, (None, 0, None), 1)(still, jnp.eye(z_shift.size), c_shift)
     coupling = df_dz @ dz_dy
     if len(dc_dy):
-        face = np.arange(len(dc_dy))
-        every_second = (face % 2 == np.arange(2)[:, None]).astype(float)
+        face = np.arange(2, 2 + len(dc_dy))
+        every_second = np.eye(2)[:, face % 2]
         df_dc = jax.vmap(forward, (None, None, 0))(still, z_shift, every_second)
-        for cell in (face + 1, face + 2):  # below and above the face
+        for cell in (face - 1, face):  # below and above the face
             coupling = coupling.at[cell].add(df_dc[face % 2, cell][:, None] * dc_dy)
     return products, coupling
 
