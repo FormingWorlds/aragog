@@ -336,6 +336,34 @@ def test_only_growth_sets_the_flag_where_the_stops_overlap(caplog, supply):
         assert ('the growth stop holds' in caplog.text) is (growing and not supply)
 
 
+def test_hidden_lid_preserves_the_growth_warning(monkeypatch, caplog):
+    """Only a lid with positive cover can use the growth warning for this run."""
+    from aragog import surface_lid
+
+    caplog.set_level('INFO', logger='fwl.aragog')
+    s = _column(enabled=False, floor=0.001, thin=True, stops=(1.0, 2.0))
+    monkeypatch.setattr(surface_lid, 'mush_base_flux', lambda *args: 0.005)
+    y = s._S0.copy()
+    y[s._n_stag - 1] = s._lid_S_sol + 20.0
+    y[-2] = 0.79 * s._lid_h_top
+    base = s._lid_T_sol
+    y[-1] = y[-2] * s._lid_hv.profile_heat(-5.0, base - 1.0, base)
+    for step, drop in enumerate((-100.0, 0.0025, 1.0)):
+        s.evaluator.boundary_conditions._settings.surface_temperature = base - drop
+        s._dSdt_single(0.0, y)
+        ev = s._lid_last
+        assert ev.growth_drive > 0.0 and ev.rates.stop < 1.0
+        if step == 0:
+            assert ev.rates.w == 0.0 and ev.rates.ddelta < 0.0
+        elif step == 1:
+            assert 0.0 < ev.rates.w < 1.0
+        else:
+            assert ev.rates.w == 1.0
+        caplog.clear()
+        s._check_lid_step(s._lid_delta_lo, step, float(step))
+        assert caplog.text.count('the growth stop holds') == int(step == 1)
+
+
 @pytest.mark.physics_invariant
 def test_stop_warning_at_batch_node(caplog):
     """A short encounter with the growth limit must appear even between output times."""
