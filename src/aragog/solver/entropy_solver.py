@@ -2078,6 +2078,7 @@ class EntropySolver:
     _call_bound = None
     _call_steps = 0
     _stable_line_logged = False
+    _mesh_refused = False
 
     # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
     _cvode_step_powers_batch: Callable[..., Any] | None = None
@@ -2117,7 +2118,6 @@ class EntropySolver:
     def __init__(self, parameters: Parameters, entropy_eos: EntropyEOS | None = None):
         self.parameters = parameters
         self.entropy_eos = entropy_eos
-        self._mesh_refused = False
         self.evaluator: object
         self.state: EntropyState
         self._solution: OptimizeResult
