@@ -87,3 +87,17 @@ def test_volume_identity_excludes_a_wrong_density_contrast():
     np.testing.assert_array_equal(np.isfinite(expansion), [True, False, False])
     np.testing.assert_array_equal(np.isfinite(cp), [True, False, False])
     assert float(expansion[0] * 2000 / cp[0]) == pytest.approx(4 / 13000, rel=1e-14)
+
+
+def test_buoyancy_before_solver_initialisation():
+    """Reject the wrong law on a factory registered before the phase state exists."""
+    from types import SimpleNamespace
+
+    from aragog.solver.entropy_solver import EntropySolver
+
+    params = _build_mushy_parameters(solver_method='bdf')
+    params.phase_mixed.mush_buoyancy = 'local'
+    solver = EntropySolver(params)
+    solver._check_jax_factory_width(SimpleNamespace(mush_buoyancy='local'))
+    with pytest.raises(ValueError, match='mush_buoyancy'):
+        solver._check_jax_factory_width(SimpleNamespace(mush_buoyancy='mean'))

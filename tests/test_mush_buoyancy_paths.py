@@ -1,0 +1,186 @@
+"""Both smooth phase transitions and the Jacobian of the local buoyancy law."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from tests.conftest import entropy_eos_copy, entropy_eos_jax, needs_eos
+from tests.test_mixing_face_flux_smoke import _profile
+from tests.test_separation_subcell import _front_solver
+
+pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(120)]
+
+
+@pytest.mark.physics_invariant
+def test_local_phase_boundaries():
+    """Compare the two phase blends on the solidus and liquidus and to both sides."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import PhaseParams, evaluate_phase
+
+    solver, _ = _front_solver()
+    p = solver.parameters
+    p.phase_mixed.mush_buoyancy = 'local'
+    p.phase_mixed.matprop_smooth_width = 0.01
+    solver.initialize()
+    phase = solver.state.phase_basic
+    pressure = np.repeat([2e10, 7e10, 1.2e11], 6)
+    fractions = np.tile([-0.01, 0, 0.01, 0.99, 1, 1.01], 3)
+    eos = phase._eos
+    solid, liquid = eos.solidus_entropy(pressure), eos.liquidus_entropy(pressure)
+    entropy = solid + fractions * (liquid - solid)
+    phase.set_pressure(pressure)
+    phase.set_entropy(entropy)
+    phase.update()
+    compiled = evaluate_phase(
+        entropy_eos_jax(), PhaseParams.from_parameters(p), pressure, entropy
+    )
+    for name in ('thermal_expansivity', 'heat_capacity', 'flow_heat_capacity', 'dTdPs'):
+        expected = np.asarray(getattr(phase, name)()).ravel()
+        assert np.all(np.isfinite(expected))
+        np.testing.assert_allclose(getattr(compiled, name), expected, rtol=1e-10, atol=0)
+    ratio = phase.flow_heat_capacity() / phase.heat_capacity()
+    assert np.all(ratio[1::6] < 1) and np.all(ratio[4::6] > 1)
+
+
+@pytest.mark.physics_invariant
+def test_local_jacobian():
+    """Check the compiled Jacobian on the solver scales by a central difference."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import PhaseParams
+    from tests.test_cvode_jax_programs import _factory, _state
+
+    mode = 'quasi_steady'
+    rhs, jac = _factory(mode, entropy_eos_jax(), PhaseParams(mush_buoyancy='local'))
+    state = _state(mode)
+    matrix = np.zeros((state.size, state.size))
+    assert jac(0.0, state, None, matrix) == 0
+
+    def rates(y):
+        """Read the dimensionless CVODE rates at one state."""
+        values = np.empty_like(y)
+        assert rhs(0.0, y, values) == 0
+        return values
+
+    step = 1e-7
+    columns = []
+    for delta in np.eye(state.size) * step:
+        columns.append((rates(state + delta) - rates(state - delta)) / (2 * step))
+    expected = np.column_stack(columns)
+    assert np.all(np.isfinite(expected)) and np.any(expected)
+    np.testing.assert_allclose(matrix, expected, rtol=1e-4, atol=1e-8 * np.abs(expected).max())
+
+
+@pytest.mark.physics_invariant
+def test_stagnant_lid_inputs(monkeypatch):
+    """Check the expansivity and thermal diffusivity that enter both lid stress calculations."""
+    pytest.importorskip('jax')
+    from aragog.jax import phase as compiled
+    from aragog.rheology import SolidRheologyParams
+    from aragog.solver import entropy_state
+
+    solver, _ = _front_solver()
+    p = solver.parameters
+    p.phase_solid.rheology = SolidRheologyParams(enabled=True, stress_closure_mode='lid')
+    p.phase_mixed.mush_buoyancy = 'local'
+    solver.initialize()
+    mesh = compiled.MeshArrays.from_numpy_mesh(solver.evaluator.mesh, validate_rheology=True)
+    params = compiled.PhaseParams.from_parameters(p)
+    y = _profile(solver, np.linspace(0.85, 0.1, solver._n_stag))
+    calls = []
+    evaluate = entropy_state._compute_stagnant_lid_state_core
+
+    def measure(**kwargs):
+        """Record both inputs and evaluate the full stress law."""
+        calls.append((kwargs['thermal_expansivity'], kwargs['thermal_diffusivity']))
+        return evaluate(**kwargs)
+
+    for mod in (compiled, entropy_state):
+        monkeypatch.setattr(mod, '_compute_stagnant_lid_state_core', measure)
+    solver.dSdt(0.0, y)
+    assert len(calls) == 1
+    compiled.compute_fluxes(y, 0.0, entropy_eos_jax(), params, mesh, np.zeros_like(y))
+    assert len(calls) == 2
+    phase = solver.state.phase_basic
+    base = phase.thermal_conductivity() / phase.density()
+    diffusivity = base / phase.heat_capacity()
+    assert not np.allclose(diffusivity, base / phase.flow_heat_capacity(), rtol=0.01, atol=0)
+    alpha = phase.thermal_expansivity().ravel()
+    radial = (
+        -phase.gravitational_acceleration() * phase.temperature() * phase.thermal_expansivity()
+    )
+    np.testing.assert_allclose(
+        phase.dTdrs(), radial / phase.flow_heat_capacity(), rtol=1e-12, atol=0
+    )
+    assert not np.allclose(phase.dTdrs(), radial / phase.heat_capacity(), rtol=0.01, atol=0)
+    p.phase_mixed.mush_buoyancy = 'mean'
+    solver.initialize()
+    solver.dSdt(0.0, y)
+    assert not np.allclose(
+        alpha, solver.state.phase_basic.thermal_expansivity().ravel(), rtol=0.01, atol=0
+    )
+    for expansion, kappa in calls[:2]:
+        np.testing.assert_allclose(expansion, alpha, rtol=1e-10, atol=0)
+        np.testing.assert_allclose(kappa, diffusivity.ravel(), rtol=1e-10, atol=0)
+
+
+@pytest.mark.physics_invariant
+def test_subgrid_lid_inputs():
+    """Use the phase heat capacity and the local expansivity below a lid."""
+    pytest.importorskip('jax')
+    from aragog import surface_lid as lid
+    from tests.test_lid_mush_base import _mush_states, _solver
+    from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical
+
+    # Keep the floor flux below the convective contribution to the basal heat flux.
+    s = _solver(entropy_eos_copy(), kappah_floor=1e-5)
+    s.parameters.phase_mixed.mush_buoyancy = 'local'
+    s.parameters.energy.convection = True
+    s.initialize()
+    s.set_initial_entropy(3050.0)
+    rhs, _, info = _factory_rhs(s, s.jax_lid_params())
+    assert info['lid'] and rhs.lid
+    state = list(_mush_states(s))[3]
+    phase = s.state.phase_staggered
+    pressure = np.ravel(phase.pressure)[-1:]
+    solid = phase._eos.solidus_entropy(pressure).item()
+    liquid = phase._eos.liquidus_entropy(pressure).item()
+    state[s._n_stag - 1] = solid + 0.3 * (liquid - solid)
+    want = s._dSdt_single(0.0, state)
+    got = _physical(rhs, s._build_nondim_scales())(state)
+    np.testing.assert_allclose(got[-2:], want[-2:], rtol=1e-9, atol=1e-300)
+    evaluation = s._lid_last
+
+    def top(name):
+        """Read the top fluid cell."""
+        return np.ravel(getattr(phase, name)())[-1]
+
+    def flux(cp, alpha):
+        """Return the heat flux [W/m2] from the fluid into the base of the lid."""
+        q = lid.convective_base_flux(
+            top('temperature') - evaluation.T_b,
+            top('thermal_conductivity'),
+            top('density'),
+            cp,
+            alpha,
+            abs(top('gravitational_acceleration')),
+            top('viscosity'),
+            s._lid_ra_crit,
+        )
+        return (
+            lid.floor_flux(float(s._lid_Phi(evaluation.S_f)), s._lid_h_top, evaluation.delta)
+            + q
+        )
+
+    assert top('melt_fraction') == pytest.approx(0.3, abs=1e-10)
+    cp, alpha = top('heat_capacity'), top('thermal_expansivity')
+    correct = flux(cp, alpha)
+    assert evaluation.F_b == pytest.approx(correct, rel=1e-10, abs=0)
+    assert flux(top('flow_heat_capacity'), alpha) != pytest.approx(correct, rel=1e-4, abs=0)
+    s.parameters.phase_mixed.mush_buoyancy = 'mean'
+    s.initialize()
+    s.set_initial_entropy(3050.0)
+    mean_rates = s._dSdt_single(0.0, state)
+    assert not np.allclose(want[-2:], mean_rates[-2:], rtol=1e-4, atol=0)
+    mean_alpha = np.ravel(s.state.phase_staggered.thermal_expansivity())[-1]
+    assert flux(cp, mean_alpha) != pytest.approx(correct, rel=1e-4, abs=0)
