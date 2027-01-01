@@ -731,6 +731,23 @@ def test_the_heat_of_a_thick_lid_does_not_slow_the_newton_solve():
     assert used.count('jac') > 0
 
 
+@pytest.mark.parametrize('mush', [False, True])
+@pytest.mark.physics_invariant
+def test_grey_surface_above_the_lid_base_has_a_finite_jacobian(mush):
+    """A hot grey boundary gives zero temperature drop for every profile shape."""
+    from tests.test_lid_mush_base import _solver
+
+    s = _solver(entropy_eos_copy(EOS_DIR), mush=mush, thin=True, equilibrium_temperature=2000.0)
+    rhs, jac, info = _factory_rhs(s, s.jax_lid_params())
+    assert not info['local_jac']
+    s._dSdt_single(0.0, s._S0)
+    assert s._lid_last.T_b < 2000.0
+    assert s._lid_last.surf.F_s == 0.0
+    rates, matrix = _evaluate(rhs, jac, s._S0, s._build_nondim_scales())
+    assert np.isfinite(rates).all()
+    assert np.isfinite(matrix).all()
+
+
 def _jax_cvode_lid_solver(end=1.0, heating=None):
     """A lid solver on CVODE with the JAX factory built with the lid."""
     from aragog.solver import entropy_solver as es

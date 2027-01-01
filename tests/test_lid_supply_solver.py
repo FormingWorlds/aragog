@@ -13,7 +13,9 @@ from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, _build, needs_e
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300), needs_eos]
 
 
-def _column(enabled=True, floor=0.0, separation=True, share=1.0, drag='melt', thin=False):
+def _column(
+    enabled=True, floor=0.0, separation=True, share=1.0, drag='melt', thin=False, stops=None
+):
     """Build a column with a mush base and a prescribed atmosphere flux."""
     params = _build(
         core_bc='quasi_steady',
@@ -27,6 +29,8 @@ def _column(enabled=True, floor=0.0, separation=True, share=1.0, drag='melt', th
     if thin:
         params.mesh.inner_radius = 6.346e6
         bc.surface_temperature = 500.0
+    if stops is not None:
+        bc.lid_delta_lo, bc.lid_delta_on = stops
     bc.subgrid_lid = bc.lid_mush_base = True
     if enabled is not None:
         bc.lid_base_supply = enabled
@@ -305,6 +309,22 @@ def test_supply_requires_nonnegative_finite_diffusivity(floor):
     """The interior still needs a physical diffusivity in m²/s."""
     with pytest.raises(ValueError, match='kappah_floor'):
         _column(floor=floor)
+
+
+@pytest.mark.physics_invariant
+def test_only_growth_sets_the_flag_where_the_stops_overlap():
+    """At the same thickness either stop can slow the front, depending on the basal flux."""
+    s = _column(thin=True, stops=(1250.0, 1400.0))
+    y = s._S0.copy()
+    y[s._n_stag - 1] = s._lid_S_sol + 20.0
+    y[-2] = 0.79 * s._lid_h_top
+    for shape, growing in [(0.0, True), (15.0, False)]:
+        y[-1] = y[-2] * s._lid_hv.profile_heat(shape, 500.0, s._lid_T_sol)
+        s._dSdt_single(0.0, y)
+        ev = s._lid_last
+        assert ev.rates.w == 1.0 and 0.0 < ev.rates.stop < 1.0
+        assert ev.rates.ddelta > 0.0 if growing else ev.rates.ddelta < 0.0
+        assert s._lid_stop_with_melt(ev) is growing
 
 
 @pytest.mark.physics_invariant
