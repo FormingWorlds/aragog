@@ -103,7 +103,10 @@ We expect a planet that loses its atmosphere while some melt is left to lie betw
 
 - `"local"` requires `cp_blend = "latent"` and `const_properties = false`. The solver rejects other combinations.
 - The table gives the mixture terms before [the phase blend](phase_transitions.md#width-of-the-blend-at-the-solidus-and-the-liquidus) and numerical bounds. Near a phase boundary the pure phase contributes too.
-- A cell with a nonzero mixture weight needs positive melting intervals and a heat capacity for flow of at least 100 J/kg/K in the local law. Below this limit the numerical floor would change the volume derivative.
+- Wherever the mixture contributes, even weakly, the local law requires $\Delta S \ge 10^{-10}$ J/kg/K and $\Delta T \ge 10^{-10}$ K.
+  Each density must be at least 1 kg/m³ and the heat capacity for flow at least 100 J/kg/K.
+  Below these limits a numerical floor can change the volume derivative.
+  NumPy raises `ValueError` and the compiled phase evaluator returns non-finite values at the affected nodes.
 - The volume derivative can be negative where melt is denser than solid. The mixture term in the adiabat retains this sign. For convection the solver maps a negative expansivity to a small positive value. This greatly reduces the buoyancy but still allows convection.
 - The coefficient governs [convection](heat_transport.md#convection-mixing-length-theory). The relative motion of melt and crystals has a separate [separation law](two_phase_flow.md).
 

@@ -524,7 +524,7 @@ def _lid_apply(eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out,
     (thickness 0) leaves the mesh as it is and has zero rates. For one column it
     does not evaluate ``lid_top``; under ``vmap`` the cond is a select and both branches run.
 
-    The base flux uses a temperature drop, so buoyancy takes the mixture expansivity.
+    The base flux uses a temperature drop, so buoyancy takes the blended expansivity of the cell.
     Thermal diffusivity uses the same heat capacity as conduction.
 
     Returns ``(heat_flux, top_energy_flux, top_volume, lid_terms)``.

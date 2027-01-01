@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import numpy as np
 
+MIN_MUSH_DS = 1e-10  # J/kg/K
+MIN_MUSH_DT = 1e-10  # K
+MIN_MUSH_CP = 100.0  # J/kg/K
+MIN_MUSH_DENSITY = 1.0  # kg/m^3
+
 
 def local_buoyancy(
     alpha, temperature, rho, solid, liquid, delta_s, delta_t, *, xp, weight=1.0, pressure=None
@@ -28,8 +33,10 @@ def local_buoyancy(
     Raises
     ------
     ValueError
-        A mixture with nonzero weight violates the volume identity or requires a
-        heat capacity below 100 J/kg/K in NumPy. JAX marks these cells as non-finite.
+        NumPy rejects a non-finite or inconsistent volume derivative wherever the
+        mixture contributes. The minimum intervals are 1e-10 J/kg/K and 1e-10 K.
+        Densities must reach 1 kg/m^3 and the heat capacity for flow 100 J/kg/K.
+        JAX returns NaN at a node that fails any of these checks.
 
     Notes
     -----
@@ -38,30 +45,56 @@ def local_buoyancy(
     Scale the round-off bound by both volumes since their difference can vanish.
     At zero mixture weight only the single phase contributes.
     """
-    alpha = alpha * (rho**2 / (solid * liquid))
-    cp = delta_s / xp.maximum(delta_t, 1e-10) * temperature
-    bounded = xp.maximum(cp, 100.0)
-    product = alpha * temperature / bounded
-    span = xp.where(delta_s > 0, delta_s, 1.0)
-    derivative = rho * (1.0 / liquid - 1.0 / solid) / span
-    tolerance = 64 * xp.finfo(product.dtype).eps * rho * (1.0 / liquid + 1.0 / solid) / span
+    densities_ok = (
+        (rho >= MIN_MUSH_DENSITY)
+        & (solid >= MIN_MUSH_DENSITY)
+        & (liquid >= MIN_MUSH_DENSITY)
+        & xp.isfinite(rho)
+        & xp.isfinite(solid)
+        & xp.isfinite(liquid)
+    )
+    # Both array libraries evaluate the mixture even where its weight is zero.
+    rho_safe = xp.where(densities_ok, rho, 1.0)
+    solid_safe = xp.where(densities_ok, solid, 1.0)
+    liquid_safe = xp.where(densities_ok, liquid, 1.0)
+    alpha = alpha * (rho_safe**2 / (solid_safe * liquid_safe))
+    cp_mush = delta_s / xp.maximum(delta_t, MIN_MUSH_DT) * temperature
+    cp_floored = xp.maximum(cp_mush, MIN_MUSH_CP)
+    product = alpha * temperature / cp_floored
+    span = xp.maximum(delta_s, MIN_MUSH_DS)
+    derivative = rho_safe * (1.0 / liquid_safe - 1.0 / solid_safe) / span
+    scale = rho_safe * (1.0 / liquid_safe + 1.0 / solid_safe) / span
     valid = (weight == 0) | (
-        (delta_s > 0)
-        & (delta_t >= 1e-10)
-        & (cp >= 100.0)
-        & xp.isfinite(cp)
+        densities_ok
+        & (delta_s >= MIN_MUSH_DS)
+        & (delta_t >= MIN_MUSH_DT)
+        & (cp_mush >= MIN_MUSH_CP)
+        & xp.isfinite(cp_mush)
         & xp.isfinite(product)
         & xp.isfinite(derivative)
-        & (xp.abs(product - derivative) <= tolerance)
+        & (xp.abs(product - derivative) <= 64 * xp.finfo(product.dtype).eps * scale)
     )
+    if xp is np and not np.all(valid):
+        mask, *fields = np.broadcast_arrays(
+            valid, pressure, delta_s, delta_t, cp_mush, rho, solid, liquid, weight, product
+        )
+        i = np.flatnonzero(~mask)[0]
+        p, ds, dt, cp, density, rs, rl, w, a = (v.flat[i] for v in fields)
+        reason = 'inconsistent or non-finite terms'
+        if not (ds >= MIN_MUSH_DS and dt >= MIN_MUSH_DT):
+            reason = 'invalid melting interval'
+        elif not np.broadcast_to(densities_ok, mask.shape).flat[i]:
+            reason = 'invalid phase or mixture density'
+        elif cp < MIN_MUSH_CP:
+            reason = f'heat capacity below {MIN_MUSH_CP} J/kg/K'
+        raise ValueError(
+            f'mush_buoyancy: invalid fractional volume derivative at node {i} ({reason}, '
+            f'P={p} Pa, dS={ds} J/kg/K, dT={dt} K, Cp={cp} J/kg/K, '
+            f'mixture/solid/melt densities={density}/{rs}/{rl} kg/m^3, '
+            f'weight={w}, alpha T/Cp={a} kg K/J)'
+        )
+    alpha = xp.where(weight == 0, 0.0, alpha)
+    cp_floored = xp.where(weight == 0, MIN_MUSH_CP, cp_floored)
     if xp is np:
-        if not np.all(valid):
-            i = np.flatnonzero(~valid)[0]
-            p = None if pressure is None else np.broadcast_to(pressure, valid.shape).flat[i]
-            raise ValueError(
-                f'mush_buoyancy: invalid fractional volume derivative at node {i} '
-                f'(P={p} Pa, alpha T/Cp={np.broadcast_to(product, valid.shape).flat[i]} kg K/J, '
-                f'dS={np.broadcast_to(delta_s, valid.shape).flat[i]} J/kg/K)'
-            )
-        return alpha, bounded
-    return xp.where(valid, alpha, xp.nan), xp.where(valid, bounded, xp.nan)
+        return alpha, cp_floored
+    return xp.where(valid, alpha, xp.nan), xp.where(valid, cp_floored, xp.nan)

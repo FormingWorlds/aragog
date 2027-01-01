@@ -30,7 +30,13 @@ from aragog.config.phases import (
     merge_rheology,
 )
 from aragog.eos.entropy import EntropyEOS
-from aragog.eos.mush import local_buoyancy
+from aragog.eos.mush import (
+    MIN_MUSH_CP,
+    MIN_MUSH_DENSITY,
+    MIN_MUSH_DS,
+    MIN_MUSH_DT,
+    local_buoyancy,
+)
 from aragog.rheology_melt import (
     MELT_VISCOSITY_DEFAULT,
     MELT_VISCOSITY_LAWS,
@@ -346,7 +352,7 @@ class EntropyPhaseEvaluator:
         # ── Step 1: phase boundaries (computed ONCE) ────────────────
         S_sol = eos.solidus_entropy(P_arr)
         S_liq = eos.liquidus_entropy(P_arr)
-        dS_phase = np.maximum(S_liq - S_sol, 1e-10)
+        dS_phase = np.maximum(S_liq - S_sol, MIN_MUSH_DS)
 
         # phi (truncated) and gphi (untruncated)
         gphi = (S_arr - S_sol) / dS_phase
@@ -375,23 +381,25 @@ class EntropyPhaseEvaluator:
         # from the boundary Cp and dTdPs tables through the identity
 
         # ── Step 3: intermediate two-phase properties (SPIDER 222-249) ──
-        dT_phase = np.maximum(T_liq - T_sol, 1e-10)
+        dT_phase = np.maximum(T_liq - T_sol, MIN_MUSH_DT)
         T_avg = T_sol + 0.5 * dT_phase
 
         # T: linear blend (line 222-224)
         T_mixed = phi_arr * T_liq + (1.0 - phi_arr) * T_sol
 
         # rho: harmonic mean (line 236-237)
-        inv_rho_mixed = phi_arr / np.maximum(rho_liq, 1.0) + (1.0 - phi_arr) / np.maximum(
-            rho_sol, 1.0
-        )
+        inv_rho_mixed = phi_arr / np.maximum(rho_liq, MIN_MUSH_DENSITY) + (
+            1.0 - phi_arr
+        ) / np.maximum(rho_sol, MIN_MUSH_DENSITY)
         rho_mixed = 1.0 / np.maximum(inv_rho_mixed, 1e-30)
 
         if self._cp_blend == 'latent':
             # alpha: composite (SPIDER eos_composite.c:246)
-            alpha_mixed = (rho_sol - rho_liq) / dT_phase / np.maximum(rho_mixed, 1.0)
+            alpha_mixed = (
+                (rho_sol - rho_liq) / dT_phase / np.maximum(rho_mixed, MIN_MUSH_DENSITY)
+            )
             # Cp: latent-heat augmented (SPIDER lines 227-232)
-            Cp_mixed = np.maximum((S_liq - S_sol) / dT_phase * T_avg, 100.0)
+            Cp_mixed = np.maximum((S_liq - S_sol) / dT_phase * T_avg, MIN_MUSH_CP)
         else:
             # Linear-blend branch: blends pure-phase table values at the
             # phase boundaries without the latent-heat augmentation. Used
@@ -408,6 +416,7 @@ class EntropyPhaseEvaluator:
 
         cp_flow = Cp_mixed
         if self._mush_buoyancy == 'local':
+            # Leave non-finite entropy to the table domain check.
             alpha_mixed, cp_flow = local_buoyancy(
                 alpha_mixed,
                 T_mixed,
@@ -423,7 +432,9 @@ class EntropyPhaseEvaluator:
 
         # dTdPs: analytical from intermediates (line 249)
         dTdPs_mixed = (
-            alpha_mixed * T_mixed / (np.maximum(rho_mixed, 1.0) * np.maximum(cp_flow, 100.0))
+            alpha_mixed
+            * T_mixed
+            / (np.maximum(rho_mixed, MIN_MUSH_DENSITY) * np.maximum(cp_flow, MIN_MUSH_CP))
         )
 
         # cond: linear blend (line 252-253)

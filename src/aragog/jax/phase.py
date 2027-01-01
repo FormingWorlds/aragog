@@ -1384,7 +1384,7 @@ def compute_fluxes(
 ) -> FluxOutput:
     """Compute all heat and mass fluxes from the entropy profile.
 
-    Lid stress depends on a temperature contrast, so it takes the mixture expansivity.
+    Lid stress depends on a temperature contrast, so it takes the blended expansivity of the cell.
     Thermal diffusivity uses the same heat capacity as conduction.
 
     This is the physics kernel called by the ODE RHS. It is a pure

@@ -2213,7 +2213,8 @@ class EntropySolver:
             The solid rheology, switch width, convective threshold, CMB rule, separation
             options, ``mush_buoyancy`` and ``melt_viscosity`` must agree with the solver.
             The factory can declare them in ``phase_params`` or on the right-hand side
-            it builds. Both laws must also agree when declared on the callback itself.
+            it builds. The callback's own ``melt_viscosity`` and ``mush_buoyancy``
+            must also agree when present.
             The right-hand side defaults to constant melt viscosity, mean buoyancy
             and false for ``separation_follows_temperature``.
             A mismatch raises ValueError.
