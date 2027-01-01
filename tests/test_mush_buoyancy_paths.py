@@ -184,3 +184,75 @@ def test_subgrid_lid_inputs():
     assert not np.allclose(want[-2:], mean_rates[-2:], rtol=1e-4, atol=0)
     mean_alpha = np.ravel(s.state.phase_staggered.thermal_expansivity())[-1]
     assert flux(cp, mean_alpha) != pytest.approx(correct, rel=1e-4, abs=0)
+
+
+def test_scalar_pressure_with_column_entropy():
+    """Keep the scalar pressure output flat for a column of one entropy value."""
+    from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+
+    eos = entropy_eos_copy()
+    pressure = 20e9
+    solid = eos.solidus_entropy(np.array([pressure]))
+    liquid = eos.liquidus_entropy(np.array([pressure]))
+    phase = EntropyPhaseEvaluator(eos, 10.0, mush_buoyancy='local')
+    phase.set_pressure(pressure)
+    phase.set_entropy((0.7 * solid + 0.3 * liquid).reshape(1, 1))
+    phase.update()
+    assert phase.flow_heat_capacity().shape == phase.heat_capacity().shape == (1,)
+    assert phase.dTdrs().shape == (1,)
+    assert phase.flow_heat_capacity()[0] < phase.heat_capacity()[0]
+
+
+def test_local_entropy_domain_error():
+    """Report a NaN in the entropy profile before the volume identity."""
+    from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+
+    eos = entropy_eos_copy()
+    pressure = np.full(2, 20e9)
+    entropy = eos.solidus_entropy(pressure).copy()
+    entropy[1] = np.nan
+    assert np.isfinite(entropy[0])
+    for mode in ('mean', 'local'):
+        phase = EntropyPhaseEvaluator(eos, 10.0, mush_buoyancy=mode)
+        phase.set_pressure(pressure)
+        phase.set_entropy(entropy)
+        with pytest.raises(RuntimeError, match='Entropy out of EOS table domain at 1 nodes'):
+            phase.update()
+
+
+@pytest.mark.physics_invariant
+def test_zero_mush_weight(monkeypatch):
+    """Keep pure cells finite when the unused mixture would reach the heat capacity floor."""
+    pytest.importorskip('jax')
+    from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+
+    eos = entropy_eos_copy()
+    compiled = entropy_eos_jax()
+    pressure = np.array([20e9, 20e9])
+    solid = eos.solidus_entropy(pressure)
+    liquid = eos.liquidus_entropy(pressure)
+    entropy = np.array([solid[0] - 10.0, liquid[1] + 10.0])
+    for table in (eos, compiled):
+        original = type(table)._lookup_at_phase_boundary
+
+        def lookup(self, name, p, phase, original=original):
+            """Increase the temperature interval [K] only in the mixture."""
+            result = original(self, name, p, phase)
+            if name == 'temperature' and phase == 'melt':
+                return result + 1e6
+            return result
+
+        monkeypatch.setattr(type(table), '_lookup_at_phase_boundary', lookup)
+    reference = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=0.0)
+    local = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=0.0, mush_buoyancy='local')
+    for phase in (reference, local):
+        phase.set_pressure(pressure)
+        phase.set_entropy(entropy)
+        phase.update()
+    result = compiled.compute_phase_state(pressure, entropy, 4.0, 4.0, mush_buoyancy='local')
+    np.testing.assert_array_equal(result.smth, [0.0, 0.0])
+    for name in ('thermal_expansivity', 'flow_heat_capacity', 'dTdPs'):
+        expected = getattr(reference, name)()
+        assert np.isfinite(expected).all()
+        np.testing.assert_array_equal(getattr(local, name)(), expected)
+        np.testing.assert_allclose(getattr(result, name), expected, rtol=1e-10, atol=0.0)

@@ -90,13 +90,21 @@ def test_cvode_program_follows_buoyancy():
 @pytest.mark.physics_invariant
 def test_flow_and_conduction_read_different_heat_capacities():
     """Compare flow and conduction with the two heat capacities exchanged one at a time."""
-    jnp = pytest.importorskip('jax.numpy')
-    from aragog.jax.phase import MeshArrays, PhaseParams, compute_mlt, evaluate_phase
+    jax = pytest.importorskip('jax')
+    jnp = jax.numpy
+    from aragog.jax.phase import (
+        MeshArrays,
+        PhaseParams,
+        compute_fluxes,
+        compute_mlt,
+        evaluate_phase,
+    )
 
     solver, _ = _front_solver()
     solver.parameters.phase_mixed.mush_buoyancy = 'local'
     solver.initialize()
-    solver.dSdt(0.0, _profile(solver, np.linspace(0.9, 0.1, solver._n_stag)))
+    profile = _profile(solver, np.linspace(0.9, 0.1, solver._n_stag))
+    solver.dSdt(0.0, profile)
     state = solver.state
     mesh = MeshArrays.from_numpy_mesh(solver.evaluator.mesh)
     params = PhaseParams.from_parameters(solver.parameters)
@@ -121,7 +129,30 @@ def test_flow_and_conduction_read_different_heat_capacities():
     wrong = -phase.thermal_conductivity * (
         adiabatic + phase.temperature / phase.flow_heat_capacity * gradient
     )
-    assert not np.allclose(conductive, wrong, rtol=0.01, atol=0)
+
+    conduction = PhaseParams.from_parameters(
+        solver.parameters, convection=False, grav_sep=False, mixing=False, conduction=True
+    )
+
+    eos = entropy_eos_jax()
+
+    @jax.jit
+    def heat(entropy):
+        """Return the conductive heat flux [W/m²] at the faces."""
+        return compute_fluxes(
+            entropy, 0.0, eos, conduction, mesh, jnp.zeros_like(entropy)
+        ).heat_flux
+
+    # The boundary conditions supply their own gradients on the two outer faces.
+    assert not np.allclose(conductive[1:-1], wrong[1:-1], rtol=0.01, atol=0)
+    np.testing.assert_allclose(
+        heat(profile)[1:-1],
+        conductive[1:-1],
+        rtol=1e-10,
+        atol=1e-14,
+    )
+    with pytest.raises(ValueError, match='flow_heat_capacity'):
+        compute_mlt(gradient, phase._replace(flow_heat_capacity=None), mesh, params)
 
 
 @pytest.mark.physics_invariant
