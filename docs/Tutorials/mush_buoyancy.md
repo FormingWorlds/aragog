@@ -1,8 +1,9 @@
 # Compare buoyancy at three melt fractions
 
 Calculate how much a parcel expands when its entropy increases at fixed pressure.
-At half melt the two laws, `"mean"` (default) and `"local"`, use the same temperature in the heat capacity for flow.
-Calculations on both sides of half melt show what changes when the temperature differs.
+Compare the [buoyancy laws](../Explanations/mush_buoyancy.md) at the same pressure and melt fraction.
+For the heat capacity of the flow, `"mean"` uses the mean of the solidus and liquidus temperatures.
+The local law uses the parcel temperature, which equals that mean at half melt.
 
 Use a clone of Aragog with the [test tables](../Reference/data.md) in `ARAGOG_TEST_EOS_DIR`.
 Run the Python blocks in one session from the repository root.
@@ -32,8 +33,9 @@ entropy = solid + fraction * span  # J/kg/K
 
 Use the phase evaluator directly to study the mixture without any contribution from the pure phases.
 The gravitational acceleration is 10 m/s². It does not enter the fractional change of volume.
+The buoyancy coefficient $a$ (kg K/J) measures the fractional change of volume per unit increase in specific entropy.
 The model uses $a/\rho$ for the adiabatic temperature gradient in pressure.
-Multiply `dTdPs()` (K/Pa) by the density $\rho$ (kg/m³) to obtain the buoyancy coefficient $a$ (kg K/J).
+Multiply `dTdPs()` (K/Pa) by the density $\rho$ (kg/m³) to recover $a$.
 
 ```python
 products = {}

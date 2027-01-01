@@ -19,7 +19,7 @@ For the file format expected by `EntropyEOS`, see [Reference: data](../data.md).
 
 ## Buoyancy of a mixture
 
-`EntropyPhaseEvaluator.flow_heat_capacity()` supplies the heat capacity for convection and the adiabat (J/kg/K). `heat_capacity()` supplies the heat capacity used in conduction in the same units. The [local law](../../Explanations/mush_buoyancy.md) can give different values in the same cell.
+`EntropyPhaseEvaluator.flow_heat_capacity()` supplies the heat capacity for convection and the adiabat (J/kg/K). `heat_capacity()` supplies the heat capacity for conduction and the thermal energy diagnostic in the same units. The two values agree under `"mean"`. They can differ in partly molten rock under the [local law](../../Explanations/mush_buoyancy.md).
 
 ::: aragog.eos.mush
 

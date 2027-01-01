@@ -24,7 +24,8 @@ The pressure gradient is the configured profile (Adams-Williamson or external me
 Inside a mush, the conductivity $k$ is the blend of `phase_solid.thermal_conductivity` and `phase_liquid.thermal_conductivity` with the melt fraction. Next to a phase boundary, the [smoothing weight](two_phase_flow.md#phase-boundary-smoothing) blends this value with the conductivity of the pure phase.
 
 In a mush, [`mush_buoyancy`](mush_buoyancy.md) sets the adiabatic part of the flux.
-With `cp_blend = "latent"`, the factor $T/c_p$ on the entropy gradient uses the mean-temperature approximation for $c_p$ under both laws.
+With `cp_blend = "latent"`, both laws use the mixture term $c_p=T_\mathrm{fus}\Delta S/\Delta T$ in the factor $T/c_p$ on the entropy gradient.
+The [phase boundaries](mush_buoyancy.md) set the mean temperature $T_\mathrm{fus}$ and intervals $\Delta S$ and $\Delta T$.
 
 ## Convection (mixing-length theory)
 
@@ -68,15 +69,15 @@ v_\mathrm{visc} = \frac{\alpha\,g\,T\,(-\partial S/\partial r)\,l^3}{18\,\nu\,c_
 v_\mathrm{inv} = \left[\frac{\alpha\,g\,T\,(-\partial S/\partial r)\,l^2}{16\,c_\mathrm{flow}}\right]^{1/2},
 $$
 
+The heat capacity for flow $c_\mathrm{flow}$ (J/kg/K) equals $c_p$ under `"mean"`.
+In a mush the [local law](mush_buoyancy.md) uses the cell temperature for $c_\mathrm{flow}$ and the specific volume contrast for expansivity $\alpha$.
+
 $$
 \kappa_h = l\,[(1-w_\mathrm{Re})\,v_\mathrm{visc} + w_\mathrm{Re}\,v_\mathrm{inv}],\qquad
 w_\mathrm{Re} = \tfrac{1}{2}\Big[1 + \tanh\!\big((\mathrm{Re} - Re_\mathrm{crit})/\Delta\big)\Big],
 $$
 
 with $\mathrm{Re} = v_\mathrm{visc}\,l / \nu$ and a narrow blend width $\Delta = 0.01\,Re_\mathrm{crit}$. The critical Reynolds number $Re_\mathrm{crit} = 9/8$ that Aragog inherits comes via Abe (1995)[^cite-abe1995] and is documented in Bower et al. (2018)[^cite-bower2018] §2.1. The narrow blend keeps inviscid mixing confined to the convecting regime; widening it leaks inviscid $\kappa_h$ into the solid phase and induces $T_\mathrm{core}$ bistability.
-
-In these speeds $c_\mathrm{flow}$ is the heat capacity for flow (J/kg/K).
-Under the [local law](mush_buoyancy.md) it uses the cell temperature, and the expansivity $\alpha$ uses the specific volume contrast.
 
 ### Mixing length profile
 

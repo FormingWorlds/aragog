@@ -103,14 +103,14 @@ and the heat capacity follows from $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ along
 
 | `cp_blend` | Formula |
 |------------|---------|
-| `"latent"` (default; SPIDER parity) | $c_p^\mathrm{mix}(P, S) = (S_\mathrm{liq}(P) - S_\mathrm{sol}(P)) / (T_\mathrm{liq}(P) - T_\mathrm{sol}(P)) \cdot T_\mathrm{mid}$ |
+| `"latent"` (default; SPIDER parity) | $c_p^\mathrm{mix}(P, S) = (S_\mathrm{liq}(P) - S_\mathrm{sol}(P)) / (T_\mathrm{liq}(P) - T_\mathrm{sol}(P)) \cdot T_\mathrm{fus}$ |
 | `"linear"` | Linear interpolation of $c_p^\mathrm{sol}$ and $c_p^\mathrm{liq}$ in $\phi$ |
 
 The latent-blend mode tracks SPIDER's internal `cp_s` to within a few percent along the mushy trajectory, while the linear blend can underestimate by up to a factor of six in the deep mushy zone.
 
-The latent form uses the midpoint temperature $T_\mathrm{mid}$, the mean of the solidus and liquidus temperatures.
+The latent heat model uses $T_\mathrm{fus}$, the mean of the solidus and liquidus temperatures.
 The [local buoyancy law](mush_buoyancy.md) uses the cell temperature instead for convection and the adiabat.
-It also multiplies the two-phase expansivity by the square of the mixture density divided by the product of the solid and melt densities.
+Before the phase blend, it multiplies the expansivity of the `"mean"` law by $\rho_\mathrm{mix}^2/(\rho_\mathrm{s}\rho_\mathrm{m})$, where the subscripts denote mixture, solid and melt.
 
 ## Thermal expansivity of a single phase
 

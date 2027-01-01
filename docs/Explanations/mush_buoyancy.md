@@ -39,6 +39,7 @@ In free fall it is proportional to $\sqrt{a}$.
 
 Set `mush_buoyancy` in [`phase_mixed`](../How-to/configuration.md#phase_mixed).
 The solver forms $a=\alpha T/c_\mathrm{flow}$ from thermal expansivity $\alpha$ (1/K), temperature $T$ (K) and a heat capacity $c_\mathrm{flow}$ (J/kg/K).
+The table applies to the default heat capacity model, `cp_blend = "latent"`.
 Let $\Delta T=T_\mathrm{l}-T_\mathrm{s}$ and $T_\mathrm{fus}=(T_\mathrm{s}+T_\mathrm{l})/2$.
 
 | Law | Expansivity | Heat capacity for flow |
@@ -46,11 +47,17 @@ Let $\Delta T=T_\mathrm{l}-T_\mathrm{s}$ and $T_\mathrm{fus}=(T_\mathrm{s}+T_\ma
 | `"mean"` (default) | $(\rho_\mathrm{s}-\rho_\mathrm{l})/(\rho\,\Delta T)$ | $T_\mathrm{fus}\,\Delta S/\Delta T$ |
 | `"local"` | $\rho(1/\rho_\mathrm{l}-1/\rho_\mathrm{s})/\Delta T$ | $T\,\Delta S/\Delta T$ |
 
+With `cp_blend = "linear"`, the NumPy solver instead interpolates expansivity and heat capacity linearly in melt fraction between the two phase boundaries.
+Only `"mean"` permits this choice.
+
 Before the phase blend, the local law gives the volume derivative above.
-Its heat capacity for flow is $T(\partial S/\partial T)_P$ because temperature and entropy both vary linearly with melt fraction.
+The local heat capacity for flow is $T(\partial S/\partial T)_P$ because temperature and entropy both vary linearly with melt fraction.
 At half melt the two temperatures agree, but the two expansivities can still differ.
 Try [the same parcel at three melt fractions](../Tutorials/mush_buoyancy.md).
 
+### Convection, conduction and the lids
+
+Convection depends on both the expansivity and the heat capacity for flow.
 In the mixture the solver also uses $a/\rho$ for the adiabatic temperature gradient in pressure (K/Pa).
 This assumption affects [conduction](heat_transport.md#conduction) and the entropy gradient at a fixed surface temperature.
 An independent temperature table can give a different slope along a line of constant entropy.
@@ -97,7 +104,7 @@ We expect a planet that loses its atmosphere while some melt is left to lie betw
 - `"local"` requires `cp_blend = "latent"` and `const_properties = false`. The solver rejects other combinations.
 - The table gives the mixture terms before [the phase blend](phase_transitions.md#width-of-the-blend-at-the-solidus-and-the-liquidus) and numerical bounds. Near a phase boundary the pure phase contributes too.
 - A cell with a nonzero mixture weight needs positive melting intervals and a heat capacity for flow of at least 100 J/kg/K in the local law. Below this limit the numerical floor would change the volume derivative.
-- The volume derivative can be negative where melt is denser than solid. The flow calculation smooths the expansivity to a positive value. The signed derivative describes the mixture before this step.
+- The volume derivative can be negative where melt is denser than solid. The mixture term in the adiabat retains this sign. For convection the solver maps a negative expansivity to a small positive value. This greatly reduces the buoyancy but still allows convection.
 - The coefficient governs [convection](heat_transport.md#convection-mixing-length-theory). The relative motion of melt and crystals has a separate [separation law](two_phase_flow.md).
 
 **Where this is checked.** [The derivative of the volume and both flow regimes](../Validation/mush_buoyancy.md).

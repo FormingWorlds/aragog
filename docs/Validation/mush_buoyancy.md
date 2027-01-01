@@ -4,8 +4,7 @@
 
 A mush is a mixture of crystals and melt.
 We check how much a parcel expands at fixed pressure and how steep an entropy gradient it needs to carry heat.
-We validate each calculation against a reference result.
-For the volume change we use a numerical derivative. For the heat flux we use two analytical flow laws.
+We compare the volume change with a numerical derivative and the gradients with two analytical flow laws.
 An error here changes the rate at which a magma ocean cools.
 Each case gives the physical reason for the check, the setup, the reference and the test limits.
 
@@ -16,8 +15,8 @@ A linear density contrast can give the wrong buoyancy even if the mixture densit
 
 **What it tests.** At each of 17 pressures from 4 to 132 GPa we use 17 melt fractions from 0.1 to 99.9 %.
 We compare both NumPy and JAX with the same central difference on the SPIDER test tables.
-Both calculations assume that specific volumes add. This comparison checks the implementation of that assumption.
-We test the coefficient for flow and the coefficient in the adiabatic temperature gradient.
+The numerical derivative and the local law both assume that specific volumes add.
+We test the buoyancy coefficient $a$ (kg K/J) in the flow law and in the adiabatic temperature gradient.
 
 **How we know the right answer.** Specific volume $v$ (m³/kg) is the inverse of density $\rho$ (kg/m³).
 At fixed pressure we increase and decrease specific entropy $S$ (J/kg/K) by 0.01 % of the interval between the solidus and liquidus.
@@ -32,7 +31,7 @@ Multiplying by the central density gives the [fractional volume derivative](../E
 **How to read the plot.** The horizontal axis gives melt mass fraction.
 The vertical axis gives the buoyancy coefficient $a=\alpha T/c_\mathrm{flow}$ in units of $10^{-6}$ kg K/J.
 Here $\alpha$ is the expansivity (1/K), $T$ the temperature (K) and $c_\mathrm{flow}$ the heat capacity for flow (J/kg/K).
-Lines show the local law. Circles show the central differences at four pressures.
+Lines show the local law and circles the central differences at four pressures.
 The circles must lie on the lines. The tolerance is too small to see.
 
 **Known limit.** The test isolates the mixture before the phase blend and removes the positive bound on expansivity.
@@ -55,7 +54,7 @@ The outward heat flow is the same at each radius and corresponds to a surface fl
 We vary the radial entropy gradient at each face until the solver carries this flux.
 
 **How we know the right answer.** Write $G=-\partial S/\partial r$ for the positive slope magnitude (J/kg/K/m), with radius $r$ in m.
-Let $F$ be the local flux (W/m²), $T$ temperature (K), $g$ gravity (m/s²), $\ell$ the mixing length (m) and $a$ the fractional volume derivative.
+Let $F$ be the local flux (W/m²), $T$ temperature (K), $g$ gravity (m/s²), $\ell$ the mixing length (m) and $a$ the buoyancy coefficient (kg K/J).
 In free fall the heat flux grows as $G^{3/2}$.
 The free-fall law of Zhang & Rogers (2022), equation B30 in the preprint, gives
 
@@ -70,10 +69,9 @@ We calculate $a$ from the densities and entropies at the two phase boundaries.
 ![Free fall, entropy gradient and difference of the mean law from theory against pressure](../assets/validation/mush_gradient_free.svg#only-light){ width="100%" }
 ![Free fall, entropy gradient and difference of the mean law from theory against pressure](../assets/validation/mush_gradient_free_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** Both panels use pressure in GPa.
-Panel (a) shows slope magnitude in J/kg/K/m on a logarithmic scale.
+**How to read the plot.** Panel (a) shows the slope magnitude $G$ (J/kg/K/m, logarithmic scale) against pressure (GPa).
 Each colour denotes a melt fraction. Circles mark alternate faces for the local law. Every face must agree with the analytical line for its melt fraction.
-Panel (b) shows the percentage difference of the mean law from the analytical slope.
+Panel (b) shows the percentage difference of the mean law from the analytical slope at each pressure.
 At least one point away from half melt must miss the 1 % tolerance.
 
 **Known limit.** Each layer has a prescribed melt fraction and an independent gradient.
