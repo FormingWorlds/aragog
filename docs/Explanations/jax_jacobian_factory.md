@@ -200,7 +200,7 @@ The table gives the largest change at this time, and the evaluations of the rate
 | Error | Change of the mantle temperature (K) | Change of the ground temperature (K) | Change of the surface flux (W/m²) | Evaluations of the rates |
 |---|---|---|---|---|
 | 0 | 0 | 0 | 0 | 309 |
-| $3 \times 10^{-6}$ | $3 \times 10^{-11}$ | $3 \times 10^{-13}$ | $2 \times 10^{-14}$ | 386 |
+| $3 \times 10^{-6}$ | $3 \times 10^{-11}$ | $3 \times 10^{-13}$ | $1 \times 10^{-14}$ | 386 |
 | $3 \times 10^{-4}$ | $3 \times 10^{-7}$ | $8 \times 10^{-6}$ | $4 \times 10^{-7}$ | 741 |
 
 This run does not cover a larger error that the check misses because its contributions cancel.
