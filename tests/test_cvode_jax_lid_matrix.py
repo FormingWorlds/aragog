@@ -29,15 +29,17 @@ from aragog.rheology_lid import LID_SHARED  # noqa: E402
 from aragog.solver import cvode_jax as cj  # noqa: E402
 from aragog.solver.entropy_solver import EntropySolver  # noqa: E402
 from tests.conftest import entropy_eos_copy, needs_cvode, needs_eos  # noqa: E402
-from tests.test_cvode_jax_local import _recorded_form, _row_error  # noqa: E402
+from tests.test_cvode_jax_lid_stress import _error_figure  # noqa: E402
+from tests.test_cvode_jax_local import _row_error  # noqa: E402
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, _build  # noqa: E402
 from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS  # noqa: E402
-from tests.test_subgrid_lid_jax_rhs import _factory_rhs  # noqa: E402
+from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical  # noqa: E402
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(1800), needs_eos]
 
 MODE = 'core_module'
 TOL = 1e-9  # of the largest entry of the row
+JACOBIAN_FORM = cj._jacobian_form
 N = 10  # cells
 # Rows and columns of the states: the 3 top cells from below, the lid thickness and the lid heat.
 C, A, B, DELTA, ENERGY = N - 3, N - 2, N - 1, N + 2, N + 3
@@ -55,6 +57,7 @@ class Regime(NamedTuple):
     slope: float = 20.0  # of this flux [W/m^2/K]
     T_atm: float = 900.0  # [K]
     crust: tuple = ()  # entropies above the solidus from the top cell down [J/kg/K]
+    mush: bool = True  # whether the lid base is at the solidus, above a mush
 
 
 REGIMES = {
@@ -68,27 +71,36 @@ REGIMES = {
     'partly solid crust': Regime(False, 0.02, 30.0, crust=(-1.0, 0.1, 0.4, 0.25)),
     'handed over': Regime(False, 0.1, 0.0),
 }
+# Without the supply law the lid rates read the flux below the top cell. Over partly solid cells
+# they then depend on the third cell from the top and on the weight of the top face, and without
+# the mush base on the isotherm ``T_lid_iso``.
+MORE = {
+    'partly solid top cells': Regime(True, 0.02, 750.0, 900.0, crust=(0.25, 0.75, 2.0)),
+    'base at the isotherm': Regime(False, 0.02, 300.0, mush=False),
+}
 
 
-def _solver(fine, laws=True):
+def _solver(fine, supply=True, mush=True):
     """Solver of a column with a sub-grid lid on ``N`` cells of equal width, or with ``fine`` on
-    cells from 250 m at the core to 1 km at the surface. ``laws`` switches on the supply law of
-    the lid base and the contact limit of the separation flux."""
-    p = _build(core_bc=MODE, outer_bc=4, inner_bc=1, n_nodes=N + 1)
+    cells from 250 m at the core to 1 km at the surface. ``supply`` switches on the supply law
+    of the lid base. Without the ``mush`` base the surface radiates as a grey body, and a large
+    temperature drop over the stagnant lid puts ``T_lid_iso`` below the top cell."""
+    p = _build(core_bc=MODE, outer_bc=4 if mush else 1, inner_bc=1, n_nodes=N + 1)
     bc = p.boundary_conditions
     bc.core_module_params = CORE_MODULE_PARAMS
-    bc.subgrid_lid = bc.lid_mush_base = True
-    bc.lid_base_supply, bc.lid_crystal_retention = laws, 1.0
-    bc.surface_temperature, bc.open_surface_slope, bc.open_skin_conductance = 900.0, 20.0, SKIN
-    bc.open_lid_flux = bc.open_lid_conductance = 0.0
+    bc.subgrid_lid, bc.lid_mush_base = True, mush
+    bc.lid_base_supply, bc.lid_crystal_retention = supply, 1.0
+    if mush:
+        bc.surface_temperature, bc.open_surface_slope = 900.0, 20.0
+        bc.open_skin_conductance, bc.open_lid_flux, bc.open_lid_conductance = SKIN, 0.0, 0.0
     bc.normalize()
     if fine:
         p.mesh.cmb_cell_thickness, p.mesh.surface_cell_thickness = 250.0, 1000.0
     p.energy.gravitational_separation = True
-    p.energy.separation_temperature_limit = laws
     p.energy.kappah_floor = 1e-6
     p.phase_liquid.viscosity = 0.1
-    p.phase_solid.rheology = SolidRheologyParams(enabled=True)
+    contrast = SolidRheologyParams().lid_contrast_coeff if mush else 10.0
+    p.phase_solid.rheology = SolidRheologyParams(enabled=True, lid_contrast_coeff=contrast)
     s = EntropySolver(p, entropy_eos=entropy_eos_copy(EOS_DIR, identity_alpha=True))
     s.initialize()
     s.set_initial_entropy(3050.0)
@@ -98,23 +110,26 @@ def _solver(fine, laws=True):
 _column = functools.cache(_solver)
 
 
-def _state(name, laws=True, s=None):
-    """Solver with the atmosphere of a regime, and the state of this regime."""
-    r = REGIMES[name]
-    s = s or _column(r.fine, laws)
-    bc = s.parameters.boundary_conditions
-    bc.outer_boundary_value = s._outer_bc_value = r.flux
-    bc.open_surface_slope, bc.surface_temperature = r.slope, r.T_atm
-    solidus, span = np.asarray(s.jax_lid_params().S_sol_cells), s._lid_S_liq - s._lid_S_sol
+def _state(name, supply=True, s=None):
+    """Solver with the atmosphere and the side of the cover of a regime, and its state. As at the
+    start of a solve, 1 evaluation of the NumPy rates from half a cover selects this side."""
+    r = (REGIMES | MORE)[name]
+    s = s or _column(r.fine, supply, r.mush)
+    if r.mush:
+        bc = s.parameters.boundary_conditions
+        bc.outer_boundary_value = s._outer_bc_value = r.flux
+        bc.open_surface_slope, bc.surface_temperature = r.slope, r.T_atm
+    solidus = np.asarray(s.entropy_eos.solidus_entropy(s._P_stag_flat))
     y = s._S0.copy()
-    y[:N] = solidus + r.melt * span + np.linspace(30.0, 0.0, N)
+    y[:N] = solidus + r.melt * (s._lid_S_liq - s._lid_S_sol) + np.linspace(30.0, 0.0, N)
     for depth, excess in enumerate(r.crust, 1):
         y[N - depth] = solidus[N - depth] + excess
     y[N : N + 2] = -1e-4, 5000.0
     heat = s._lid_hv.profile_heat(0.0, r.T_lid, s._lid_T_sol)
     y[DELTA:] = r.thickness, r.thickness * heat
-    s._lid_side, s._lid_seed, s._lid_start_cover = 0, 0.5, 0.5
+    s._lid_side, s._lid_seed, s._lid_start_cover, s._lid_last = 0, 0.5, 0.5, None
     s._set_lid_open_reference(y)
+    s._dSdt_single(0.0, y)
     return s, y
 
 
@@ -128,22 +143,37 @@ class Factory(NamedTuple):
     full: object
 
 
+def _observed_form(run, local, dense, size, info):
+    """``_jacobian_form`` that keeps the kind of each program in ``info['programs']`` and its last
+    matrix in ``info[kind]``."""
+    info['programs'] = []
+
+    def observe(kind, *call):
+        out = run(kind, *call)
+        info['programs'].append(kind)
+        info[kind] = np.asarray(out[0] if kind == 'jac' else out)
+        return out
+
+    return JACOBIAN_FORM(observe, local, dense, size, info)
+
+
 @functools.cache
-def _derivative(fine, laws):
+def _derivative(fine, supply, mush):
     """Jitted ``jax.jacfwd`` of the rates of a column, as a function of the state and the inputs."""
-    s = _column(fine, laws)
+    s = _column(fine, supply, mush)
     _, consts = _factory_rhs(s, s.jax_lid_params())[0].program_args
     return jax.jit(jax.jacfwd(lambda x, data: cj._eval_core(MODE, False, 0.0, x, data, consts)))
 
 
-def _factory(name, laws=True):
-    """The factory of PROTEUS at the state of a regime; ``info['programs']`` lists its programs."""
-    s, y = _state(name, laws)
+def _factory(name, supply=True):
+    """The factory of PROTEUS at the state of a regime, with the records of ``_observed_form``."""
+    s, y = _state(name, supply)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(cj, '_jacobian_form', _recorded_form)
+        patch.setattr(cj, '_jacobian_form', _observed_form)
         rhs, jac, info = _factory_rhs(s, s.jax_lid_params())
     scales = s._build_nondim_scales()
-    derivative, data = _derivative(REGIMES[name].fine, laws), rhs.program_args[0]
+    r = (REGIMES | MORE)[name]
+    derivative, data = _derivative(r.fine, supply, r.mush), rhs.program_args[0]
     x = (y - scales.state_offset) / scales.state_scale
     return Factory(x, rhs, jac, info, lambda x: np.asarray(derivative(x, data)))
 
@@ -155,17 +185,22 @@ def _matrix(jac, x, t=0.0):
     return J
 
 
+@pytest.mark.physics_invariant
 def test_each_regime_reaches_its_branch_of_the_lid():
-    """The NumPy lid at each state is in the regime of its name, so the comparisons of the matrix
-    cover an open surface, a partial cover, each branch of the front speed and each limit."""
+    """The NumPy lid at each state is in the regime of its name, and the rates of the JAX factory
+    follow the same branch: the 2 lid rates agree to 1e-5. So the comparisons of the matrix cover
+    an open surface, a partial cover, each branch of the front speed and each limit."""
     lid = {}
-    for name in REGIMES:
-        s, y = _state(name)
-        s._dSdt_single(0.0, y)
+    for name in REGIMES | MORE:
+        supply = name in REGIMES
+        f, (s, y) = _factory(name, supply), _state(name, supply)
         lid[name] = s._lid_last
-        melt = np.interp(y[B], s._lid_supply.entropy, s._lid_supply.melt_flux)
-        drive = lid[name].surf.q_b - lid[name].law.basal
+        rates = _physical(f.rhs, s._build_nondim_scales())(y)
+        expected = s._dSdt_single(0.0, y)
+        np.testing.assert_allclose(rates[DELTA:], expected[DELTA:], rtol=1e-5, err_msg=name)
         if name in ('growth by melt', 'growth with crystals'):
+            melt = np.interp(y[B], s._lid_supply.entropy, s._lid_supply.melt_flux)
+            drive = lid[name].surf.q_b - lid[name].law.basal
             assert lid[name].rates.ddelta > 0 and (melt < drive) == (name == 'growth by melt')
         if name == 'partly solid crust':
             weights = sl.crust_weights(y[:N] - np.asarray(s.jax_lid_params().S_sol_cells))
@@ -182,6 +217,8 @@ def test_each_regime_reaches_its_branch_of_the_lid():
     )
     assert lid['melt back'].rates.ddelta < 0 and lid['melt back'].rates.w == 1
     assert 0 < lid['thickness limit'].rates.stop < 1
+    isotherm = lid['base at the isotherm']
+    assert isotherm.S_b < isotherm.S_f - 1.0 and isotherm.T_b < s._lid_T_sol - 10.0
 
 
 def _error(f):
@@ -192,11 +229,18 @@ def _error(f):
     return _row_error(J, reference).max()
 
 
-@pytest.mark.parametrize('name', REGIMES)
-def test_the_matrix_without_the_supply_law_and_the_contact_limit(name):
-    """Without these 2 laws the lid rates read the flux at the lower face of the top cell, and so
-    the 2 cells below it: the callback still writes the forward derivative of its rates."""
-    assert _error(_factory(name, laws=False)) <= TOL
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('name', REGIMES | MORE)
+def test_the_matrix_without_the_supply_law(name):
+    """Without the supply law the lid rates read the flux at the lower face of the top cell, and so
+    the 2 cells below it, and without the mush base also the isotherm of the whole profile: the
+    callback still writes the forward derivative of its rates."""
+    f = _factory(name, supply=False)
+    assert _error(f) <= TOL
+    if name in MORE:
+        thickness = np.abs(f.full(f.x)[DELTA])
+        far = thickness[C] if name == 'partly solid top cells' else thickness[:C].max()
+        assert far > 1e-6 * thickness.max()
 
 
 @functools.cache
@@ -208,11 +252,13 @@ def _crust_part():
     def part(x, data):
         def rates(x, shift):
             numbers = jnp.zeros(len(LID_SHARED))
-            return cj._eval_core(MODE, False, 0.0, x, data, consts, numbers, shift)
+            return cj._eval_core(MODE, False, 0.0, x, data, consts, numbers, shift)[0]
 
-        held = jnp.zeros(N - 3)
-        by_weight = jax.jacfwd(lambda shift: rates(x, shift)[0])(held)
-        return by_weight @ jax.jacfwd(lambda x: rates(x, held)[2][:-1])(x)
+        def held(x):
+            S = (x * data[4] + data[7])[:N]
+            return sl.crust_weights(S - data[1].lid.S_sol_cells, jnp)[:-1]
+
+        return jax.jacfwd(rates, 1)(x, jnp.zeros(N - 3)) @ jax.jacfwd(held)(x)
 
     return part
 
@@ -233,32 +279,14 @@ def test_lid_matrix_against_the_full_derivative(validation_plot):
     assert max(grouped for grouped, _ in errors.values()) <= TOL, errors
     assert errors['partly solid crust'][1] > 1e-3, errors
 
-    def figure():
-        """Worst row error for each regime, relative to the row maximum. An error below 1e-10 is
-        drawn at 1e-10, so that no round-off is in the plot."""
-        import matplotlib.pyplot as plt
-
-        fig, ax = plt.subplots(figsize=(7, 5), layout='constrained')
-        rows = np.arange(len(errors))
-        grouped, held = np.maximum(np.transpose(list(errors.values())), 1e-10)
-        points = ax.plot(grouped, rows, 'o', label='Grouped matrix')
-        style = dict(color=points[0].get_color(), fillstyle='none')
-        ax.plot(held, rows, 'o', markersize=11, label='Without the crust weights', **style)
-        ax.axvline(TOL, linestyle='--', color=plt.rcParams['text.color'], label='Limit')
-        ax.set_yticks(rows, labels=list(errors))
-        ax.set_xscale('log')
-        ax.set_xlim(3e-11, 10)
-        ax.set_xlabel(r'Largest relative row error (drawn at $10^{-10}$ if smaller)')
-        fig.legend(loc='outside lower center', ncol=3)
-        return fig
-
+    figure = functools.partial(_error_figure, errors, 'Without the crust weights')
     validation_plot(figure, 'cvode_lid_matrix')
     assert_figure_legend_below(figure())
 
 
 @settings(max_examples=40, deadline=None, derandomize=True)
 @given(
-    name=st.sampled_from(['growth by melt', 'partial cover']),
+    name=st.sampled_from(['growth by melt', 'partial cover', 'open']),
     top=st.lists(st.floats(-3.0, 900.0), min_size=4, max_size=4),
     thickness=st.floats(0.01, 900.0),
     T_lid=st.floats(300.0, 1430.0),
@@ -267,48 +295,55 @@ def test_lid_matrix_against_the_full_derivative(validation_plot):
 def test_any_lid_passes_the_check(name, top, thickness, T_lid):
     """Any entropies above the solidus [J/kg/K] in the 4 top cells, any thickness [m] and any
     surface temperature [K] of the stored heat keep the grouped form and give the full matrix. A
-    small offset per cell avoids the kinks at equal entropies and at the solidus."""
+    small offset per cell avoids the kinks at equal entropies and at the solidus. Where the terms
+    of a rate cancel, 10 times the effect of the last bit of each state is the limit."""
     f, (s, y) = _factory(name), _state(name)
     solidus, scales = np.asarray(s.jax_lid_params().S_sol_cells), s._build_nondim_scales()
     y[N - 4 : N] = solidus[N - 4 :] + np.array(top) + 1e-3 * np.sqrt(np.arange(1, 5))
     y[DELTA:] = thickness, thickness * s._lid_hv.profile_heat(0.0, T_lid, s._lid_T_sol)
     x = (y - scales.state_offset) / scales.state_scale
-    assert _row_error(_matrix(f.jac, x), f.full(x)).max() <= TOL
-    assert set(f.info['programs']) == {'jac'}
+    J, reference = _matrix(f.jac, x), f.full(x)
+    last_bit = np.nextafter(x, np.where(np.arange(x.size) % 2, np.inf, -np.inf))
+    rounding = 10 * _row_error(f.full(last_bit), reference)
+    assert (_row_error(J, reference) <= np.maximum(TOL, rounding)).all()
+    assert f.info['local_jac'] or rounding.max() > cj.JAC_CHECK_TOL
 
 
-# Per fault the regime, the entries (row, column) that the grouped matrix loses, and whether the
-# check of the run finds it. None stands for the crust weights.
+# Per fault the regime, the entry (row, column) that the grouped matrix loses, and whether the
+# check of the run finds it.
 FAULTS = {
-    'no fault': ('growth by melt', [], False),
-    'thickness row': ('growth by melt', [(DELTA, DELTA), (DELTA, ENERGY)], True),
-    'energy row': ('growth by melt', [(ENERGY, DELTA), (ENERGY, ENERGY)], True),
-    'lid row by the top cell': ('growth by melt', [(DELTA, B)], True),
-    'cell below by the thickness': ('partly solid crust', [(A, DELTA)], True),
-    'crust weights': ('partly solid crust', None, True),
-    'surface node at partial cover': ('partial cover', [(ENERGY, A)], False),
+    'no fault': ('growth by melt', None, False),
+    'thickness by thickness': ('growth by melt', (DELTA, DELTA), True),
+    'thickness by heat': ('growth by melt', (DELTA, ENERGY), True),
+    'thickness by the top cell': ('growth by melt', (DELTA, B), True),
+    'heat by thickness': ('growth by melt', (ENERGY, DELTA), True),
+    'heat by heat': ('growth by melt', (ENERGY, ENERGY), True),
+    'cell below by thickness': ('partly solid crust', (A, DELTA), True),
+    'crust weights': ('partly solid crust', 'all', True),
+    'thickness by the surface node': ('partial cover', (DELTA, A), False),
+    'heat by the surface node': ('partial cover', (ENERGY, A), False),
 }
 
 
 @pytest.fixture
 def faults(monkeypatch):
-    """Put ``FAULTS`` in the grouped program. The whole part k of the nondimensional time selects
-    the fault, so 1 compiled program serves all of them: ``lost[k]`` holds the lost entries."""
-    references = {name: f.full(f.x) for name in REGIMES for f in [_factory(name)]}
+    """Put ``FAULTS`` in the grouped program and give the references of their regimes. The whole
+    part k of the nondimensional time selects the fault, so 1 compiled program serves all of them:
+    ``lost[k]`` holds the lost entry, or the crust weights have no effect on the rates."""
+    references = {name: f.full(f.x) for name, *_ in FAULTS.values() for f in [_factory(name)]}
     lost = np.zeros((len(FAULTS), N + 4, N + 4))
-    for k, (name, entries, _) in enumerate(FAULTS.values()):
-        for entry in entries or []:
+    for k, (name, entry, _) in enumerate(FAULTS.values()):
+        if isinstance(entry, tuple):
             lost[k][entry] = references[name][entry]
-    rates, held = cj._eval_core, jax.lax.stop_gradient
-    no_weights = jnp.array([entries is None for _, entries, _ in FAULTS.values()])
+    rates, crust_fault = cj._eval_core, list(FAULTS).index('crust weights')
 
     def changed(mode, radio, t, y, data, consts, *shifts):
-        out = rates(mode, radio, t, y, data, consts, *shifts)
         if not shifts:
-            return out
-        k = jnp.floor(t).astype(int)
-        crust = jnp.where(no_weights[k], held(out[2]), out[2])
-        return out[0] - jnp.asarray(lost)[k] @ (y - held(y)), out[1], crust
+            return rates(mode, radio, t, y, data, consts)
+        k, (numbers, crust) = jnp.floor(t).astype(int), shifts
+        crust = jnp.where(k == crust_fault, 0.0, 1.0) * crust
+        f, shared = rates(mode, radio, t, y, data, consts, numbers, crust)
+        return f - jnp.asarray(lost)[k] @ (y - jax.lax.stop_gradient(y)), shared
 
     monkeypatch.setattr(cj, '_eval_core', changed)
     cj.clear_jit_cache()
@@ -316,18 +351,29 @@ def faults(monkeypatch):
     cj.clear_jit_cache()
 
 
+@pytest.mark.physics_invariant
 def test_a_lost_entry_gives_the_dense_jacobian_or_fails_the_comparison(faults, caplog):
-    """Each lost entry fails the comparison of this file. The check of the run finds it and writes
-    the dense matrix in the same call, apart from the entry of the surface node at partial cover:
-    it is below the limit of this check, and only the comparison guards it."""
-    for k, (fault, (name, entries, found)) in enumerate(FAULTS.items()):
-        f = _factory(name)
+    """Each lost entry puts only its own row of the grouped matrix outside the limit of this file.
+    The check of the run names this row and writes the dense matrix in this call and the next,
+    apart from the 2 entries of the surface node at partial cover: they are below the limit of
+    this check, and only the comparison guards them."""
+    for k, (fault, (name, entry, found)) in enumerate(FAULTS.items()):
+        f, reference = _factory(name), faults[name]
         caplog.clear()
         with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
-            error = _row_error(_matrix(f.jac, f.x, k + 0.5), faults[name]).max()
-        warned = any('dense Jacobian' in r.getMessage() for r in caplog.records)
-        assert (f.info['programs'], warned) == (['jac', 'dense_jac'][: 1 + found], found), fault
-        assert (error > TOL) == (entries != [] and not found), fault
+            J = _matrix(f.jac, f.x, k + 0.5)
+            again = _matrix(f.jac, f.x, k + 0.5)
+        wrong = np.flatnonzero(~(_row_error(f.info['jac'], reference) <= TOL))
+        if isinstance(entry, tuple):
+            assert list(wrong) == [entry[0]], fault
+        else:
+            assert (wrong.size > 0) == (entry == 'all') and (wrong < N).all(), fault
+        rows = [r.args[0] for r in caplog.records if 'dense Jacobian' in r.getMessage()]
+        programs = ['jac', 'dense_jac', 'dense_jac'] if found else ['jac', 'jac']
+        assert f.info['programs'] == programs and np.array_equal(J, again), fault
+        assert len(rows) == found and set(rows) <= set(wrong), fault
+        expected = reference if found else f.info['jac']
+        assert _row_error(J, expected).max() <= TOL, fault
 
 
 def _solve(monkeypatch, form, state, years=1.0):
@@ -355,7 +401,8 @@ def _solve(monkeypatch, form, state, years=1.0):
             patch.setattr(cj, '_is_local', lambda *_: False)
         s.solve()
     assert s._solution.status == 0 and s._solution.t[-1] == pytest.approx(years)
-    assert all(i['local_jac'] == (form == 'grouped') and i['jac_calls'] > 0 for i in infos)
+    assert infos and all(i['local_jac'] == (form == 'grouped') for i in infos)
+    assert all(i['jac_calls'] > 0 and i['rhs_calls'] > 0 for i in infos)
     y = s._solution.y[:, -1]
     s._dSdt_single(years, y)
     return (y, float(s._lid_last.rates.w)), sum(i['rhs_calls'] for i in infos)

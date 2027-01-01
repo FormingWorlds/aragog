@@ -115,6 +115,27 @@ def _terms(n=10):
     return terms
 
 
+def _error_figure(errors, without):
+    """Largest row error of the grouped matrix and of one without a part, named ``without``, for
+    each case, relative to the row maximum. An error below 1e-10 is drawn at 1e-10, so that no
+    round-off is in the plot."""
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(7, 5), layout='constrained')
+    rows = np.arange(len(errors))
+    grouped, incomplete = np.maximum(np.transpose(list(errors.values())), 1e-10)
+    points = ax.plot(grouped, rows, 'o', label='Grouped matrix')
+    style = dict(color=points[0].get_color(), fillstyle='none')
+    ax.plot(incomplete, rows, 'o', markersize=11, label=without, **style)
+    ax.axvline(TOL, linestyle='--', color=plt.rcParams['text.color'], label='Limit')
+    ax.set_yticks(rows, labels=list(errors))
+    ax.set_xscale('log')
+    ax.set_xlim(3e-11, 10)
+    ax.set_xlabel(r'Largest relative row error (drawn at $10^{-10}$ if smaller)')
+    fig.legend(loc='outside lower center', ncol=3)
+    return fig
+
+
 def test_the_columns_stay_inside_the_table():
     """The solver refuses a state outside the range of the table: no cell of a column leaves it.
     The top of 'yielding' is colder than half its base, and the temperature of both cold tops
@@ -142,14 +163,13 @@ def test_the_callback_writes_the_full_jacobian(setting, n):
         assert _error(jac, info, full, y) <= TOL, name
 
 
-@pytest.mark.parametrize('law', ['flux', 'temperature'])
+@pytest.mark.parametrize('law', ['grey body', 'temperature'])
 def test_other_surface_laws_keep_the_grouped_jacobian(law):
-    """The grouped matrix is the full one with a surface flux that follows the surface temperature
-    and with a given surface temperature, both with the critical Rayleigh number by phase."""
+    """The grouped matrix is the full one with a surface that radiates as a grey body and with a
+    given surface temperature, both with the critical Rayleigh number by phase."""
     mesh, params = make_mesh(N=10), PhaseParams(**SETTINGS['weak lid'])
-    if law == 'flux':
-        follows = dict(surface_flux_slope=700.0, surface_flux_reference_temperature=1500.0)
-        bc = _make_bc(mesh, 4, 1, 1e5, **follows)
+    if law == 'grey body':
+        bc = _make_bc(mesh, 1, 1)
     else:
         length = mesh.mixing_length.at[-1].set(0.0)
         lengths = dict(mixing_length_sq=length**2, mixing_length_cu=length**3)
@@ -223,25 +243,7 @@ def test_lid_stress_jacobian_against_the_full_derivative(validation_plot):
         assert errors[name][0] <= TOL, errors
     assert errors['yielding'][1] > 0.1, errors
 
-    def figure():
-        """Worst row error for each profile, relative to the row maximum. An error below 1e-10 is
-        drawn at 1e-10, so that no round-off is in the plot."""
-        import matplotlib.pyplot as plt
-
-        fig, ax = plt.subplots(figsize=(7, 5), layout='constrained')
-        rows = np.arange(len(errors))
-        grouped, local = np.maximum(np.transpose(list(errors.values())), 1e-10)
-        points = ax.plot(grouped, rows, 'o', label='Grouped matrix')
-        style = dict(color=points[0].get_color(), fillstyle='none')
-        ax.plot(local, rows, 'o', markersize=11, label='Without the 7 shared numbers', **style)
-        ax.axvline(TOL, linestyle='--', color=plt.rcParams['text.color'], label='Limit')
-        ax.set_yticks(rows, labels=list(errors))
-        ax.set_xscale('log')
-        ax.set_xlim(3e-11, 10)
-        ax.set_xlabel(r'Largest relative row error (drawn at $10^{-10}$ if smaller)')
-        fig.legend(loc='outside lower center', ncol=3)
-        return fig
-
+    figure = functools.partial(_error_figure, errors, 'Without the 7 shared numbers')
     validation_plot(figure, 'cvode_lid_stress_jacobian')
     assert_figure_legend_below(figure())
 

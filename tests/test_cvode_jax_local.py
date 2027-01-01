@@ -79,7 +79,7 @@ def _state_scale(mode, n):
 def _build(mode, params, n=10, heat=0.0, radio=(), **kw):
     """RHS, Jacobian and info of a factory without a lid on ``n`` cells, with the CMB flux law of
     core_module that takes the critical Rayleigh number from the top cell."""
-    mesh = make_mesh(N=n)
+    mesh = kw.pop('mesh', None) or make_mesh(N=n)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(cj, '_jacobian_form', _recorded_form)
         return cj.build_jax_rhs_and_jacobian(
