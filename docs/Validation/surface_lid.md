@@ -532,7 +532,7 @@ A second test runs the full solver on the test tables. It moves the top node fro
 - a solid shell whose lid base is not a fixed temperature at the start temperature;
 - the lid on the tables under a fixed surface temperature: a test shows only that it runs, keeps its surface at the boundary temperature and closes its energy ledger;
 - the surface flux while a thick crust melts back from below: a resolved column is drawn next to the run, but the test sets no limit on this flux. The profile has 1 shape parameter, so the loss of warm rock at the base lowers the flux at the surface at once, where conduction takes thousands of years to carry it there. The heat balance still closes;
-- a lid under a held surface hotter than its base. Without the [open part](../Explanations/surface_lid.md#the-open-part-within-a-call), this boundary supplies no heat to the lid.
+- a lid under an atmosphere hotter than its base. Heat can enter through the surface with [a flux cap and a positive slope](../Explanations/surface_lid.md#the-lid-under-an-atmosphere) or with [a fixed surface temperature](../Explanations/surface_lid.md#under-a-fixed-surface-temperature) over solid rock.
 
 **What we know about the molten shell with the solid rheology and without `lid_mush_base`.** The lid base lies at the rheological temperature, at or below the solidus. The lid never hands over with the `'local'` closure, and with the `'lid'` closure it does not hand over in this case either. A run of the same shell on 4000 nodes (cells of 6.25 m) without the lid used all of its 8 GB of memory before its first output at 100 years. The run on 4000 nodes without the solid rheology stopped the same way. So this page makes no claim on the error of the lid in it.
 
