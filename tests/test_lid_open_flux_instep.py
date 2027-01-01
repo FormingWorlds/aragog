@@ -480,18 +480,14 @@ class TestOpenFluxJax:
         assert info['lid']
         return rhs_fn, jac_fn, _physical(rhs_fn, s._build_nondim_scales())
 
-    def test_lid_params_carry_the_open_part_and_the_reference(self, eos):
-        """The JAX lid parameters carry the 4 open-part fields, the flag and ``T_m0``; zeros
-        without the fields."""
+    def test_lid_params_carry_the_open_part(self, eos):
+        """Only an active open part supplies a slope and skin conductance to JAX."""
         s = _open_solver(eos, G=G_OPEN)
-        s._set_lid_open_reference(_state(s, 100.0))
         lp = s.jax_lid_params()
-        assert (lp.open_on, lp.open_L) == (1.0, -1.0)
-        assert lp.open_Fp == lp.open_G == lp.open_Gl == 2.0 * G_OPEN
-        assert lp.open_T_m0 == s._lid_T_m0
+        assert lp.open_on == 1.0
+        assert lp.open_Fp == lp.open_G == 2.0 * G_OPEN
         lp0 = _open_solver(eos).jax_lid_params()
-        assert (lp0.open_on, lp0.open_L, lp0.open_Fp, lp0.open_G, lp0.open_Gl) == (0.0,) * 5
-        assert _open_solver(eos)._lid_open_T_m0() == 0.0
+        assert (lp0.open_on, lp0.open_Fp, lp0.open_G) == (0.0, 0.0, 0.0)
 
     @pytest.mark.physics_invariant
     @pytest.mark.parametrize('case', ['hand-set', 'clamped'])

@@ -493,11 +493,8 @@ class LidParams(NamedTuple):
     phi_rheo: float
     phi_width: float
     open_on: float = 0.0
-    open_L: float = 0.0
     open_Fp: float = 0.0
     open_G: float = 0.0
-    open_Gl: float = 0.0
-    open_T_m0: float = 0.0
     side: int = -1
     supply: LidSupply | None = None
 

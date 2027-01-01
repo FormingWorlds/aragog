@@ -4278,9 +4278,8 @@ class EntropySolver:
         part = self._lid_open_part()
         open_kw = {}
         if part is not None:
-            L, Fp, G, Gl = part
-            open_kw = dict(open_on=1.0, open_L=L, open_Fp=Fp, open_G=G, open_Gl=Gl)
-            open_kw['open_T_m0'] = self._lid_open_T_m0()
+            _, Fp, G, _ = part
+            open_kw = dict(open_on=1.0, open_Fp=Fp, open_G=G)
             last = getattr(getattr(self, '_lid_last', None), 'surface', None)
             open_kw['side'] = self._lid_side or (-1 if last is None else int(last.side))
         return jl.LidParams(
@@ -4323,10 +4322,6 @@ class EntropySolver:
             phi_width=float(ph._phi_width),
             **open_kw,
         )
-
-    def _lid_open_T_m0(self) -> float:
-        """Initial melt temperature [K], or zero before the solver records the state."""
-        return float(getattr(self, '_lid_T_m0', None) or 0.0)
 
     def _lid_floor_integral(self) -> tuple:
         """The Kirchhoff integral ``Phi(S)`` [W/m] of the eddy-diffusivity floor at the
