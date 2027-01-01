@@ -314,9 +314,9 @@ The conductance is $G_l = \min(G, k \max(f_s'(0), 0.1)/d)$, where $d = \max(\del
 The profile uses a drop of at least 1 K.
 The upward flux at the base in W/m² is
 
-$$q_b = G_l \Delta T - \frac{k}{d}\max(\Delta T, 1\,\mathrm{K})\,[f_s'(0)-f_s'(1)].$$
+$$q_b = G_l \Delta T - \frac{k}{d}\max(\Delta T, 1\,\mathrm{K})\,\bigl(f_s'(0)-f_s'(1)\bigr).$$
 
-For $\Delta T \geq 1\,\mathrm{K}$, heat flows inwards if $k [f_s'(0)-f_s'(1)]/d > G_l$.
+For $\Delta T \geq 1\,\mathrm{K}$, heat flows inwards if $k \bigl(f_s'(0)-f_s'(1)\bigr)/d > G_l$.
 Below 1 K, the inward flux is at most $k\,(1\,\mathrm{K})\max(f_s'(0)-f_s'(1),0)/d$.
 
 **Atmosphere settings.**
