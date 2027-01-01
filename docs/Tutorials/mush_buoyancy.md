@@ -4,6 +4,8 @@ Calculate how much a parcel expands when its entropy increases at fixed pressure
 Compare the [buoyancy laws](../Explanations/mush_buoyancy.md) at the same pressure and melt fraction.
 For the heat capacity of the flow, `"mean"` uses the mean of the solidus and liquidus temperatures.
 The local law uses the parcel temperature, which equals that mean at half melt.
+The laws also differ in how they calculate expansivity from the densities of the solid and the melt.
+The buoyancy coefficients can therefore differ even at half melt.
 
 Use a clone of Aragog with the [test tables](../Reference/data.md) in `ARAGOG_TEST_EOS_DIR`.
 Run the Python blocks in one session from the repository root.

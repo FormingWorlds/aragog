@@ -33,6 +33,9 @@ def check_mush_table(eos, pressure, nodes):
     fraction. The end member densities bound the mixture density. For positive
     intervals, the minimum of T dS/dT occurs at the solidus.
     """
+    if eos is None:
+        raise ValueError('mush_buoyancy=local requires entropy tables')
+    pressure = np.asarray(pressure).ravel()
     lookup = eos._lookup_at_phase_boundary
     ts = lookup('temperature', pressure, 'solid')
     tl = lookup('temperature', pressure, 'melt')
@@ -53,7 +56,7 @@ def check_mush_table(eos, pressure, nodes):
         if bad.size:
             i = bad[0]
             raise ValueError(
-                f'mush_buoyancy: {nodes} node {i} at P={pressure[i]} Pa has '
+                f'mush_buoyancy=local: {nodes} node {i} at P={pressure[i]} Pa has '
                 f'{name}={values[i]} {units}, expected a finite value >= {limit} {units}'
             )
 
@@ -91,7 +94,8 @@ def local_buoyancy(
     Specific volume and entropy are affine in melt mass fraction. At fixed pressure
     their slope gives alpha T / Cp = rho d(1/rho)/dS (Zhang & Rogers (2022), B21, B27).
     Scale the round-off bound by both volumes since their difference can vanish.
-    At zero mixture weight only the single phase contributes.
+    At zero mixture weight the blend ignores the mixture. Return zero expansivity
+    and the minimum heat capacity there so neither product contains zero times infinity.
     """
     densities_ok = (
         (rho >= MIN_MUSH_DENSITY)
@@ -101,27 +105,29 @@ def local_buoyancy(
         & xp.isfinite(solid)
         & xp.isfinite(liquid)
     )
-    # Both array libraries evaluate the mixture even where its weight is zero.
-    rho_safe = xp.where(densities_ok, rho, 1.0)
-    solid_safe = xp.where(densities_ok, solid, 1.0)
-    liquid_safe = xp.where(densities_ok, liquid, 1.0)
-    alpha = alpha * (rho_safe**2 / (solid_safe * liquid_safe))
-    cp_mush = delta_s / xp.maximum(delta_t, MIN_MUSH_DT) * temperature
-    cp_floored = xp.maximum(cp_mush, MIN_MUSH_CP)
-    product = alpha * temperature / cp_floored
-    span = xp.maximum(delta_s, MIN_MUSH_DS)
-    derivative = rho_safe * (1.0 / liquid_safe - 1.0 / solid_safe) / span
-    scale = rho_safe * (1.0 / liquid_safe + 1.0 / solid_safe) / span
-    valid = (weight == 0) | (
-        densities_ok
-        & (delta_s >= MIN_MUSH_DS)
-        & (delta_t >= MIN_MUSH_DT)
-        & (cp_mush >= MIN_MUSH_CP)
-        & xp.isfinite(cp_mush)
-        & xp.isfinite(product)
-        & xp.isfinite(derivative)
-        & (xp.abs(product - derivative) <= 64 * xp.finfo(product.dtype).eps * scale)
-    )
+    # Both phase terms are evaluated even at zero weight. Test the results before blending.
+    with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
+        rho_safe = xp.where(densities_ok, rho, 1.0)
+        solid_safe = xp.where(densities_ok, solid, 1.0)
+        liquid_safe = xp.where(densities_ok, liquid, 1.0)
+        alpha = alpha * (rho_safe**2 / (solid_safe * liquid_safe))
+        cp_mush = delta_s / xp.maximum(delta_t, MIN_MUSH_DT) * temperature
+        cp_floored = xp.maximum(cp_mush, MIN_MUSH_CP)
+        product = alpha * temperature / cp_floored
+        span = xp.maximum(delta_s, MIN_MUSH_DS)
+        derivative = rho_safe * (1.0 / liquid_safe - 1.0 / solid_safe) / span
+        scale = rho_safe * (1.0 / liquid_safe + 1.0 / solid_safe) / span
+        valid = (weight == 0) | (
+            densities_ok
+            & (delta_s >= MIN_MUSH_DS)
+            & (delta_t >= MIN_MUSH_DT)
+            & xp.isfinite(delta_t)
+            & (cp_mush >= MIN_MUSH_CP)
+            & xp.isfinite(cp_mush)
+            & xp.isfinite(product)
+            & xp.isfinite(derivative)
+            & (xp.abs(product - derivative) <= 64 * xp.finfo(product.dtype).eps * scale)
+        )
     if xp is np and not np.all(valid):
         mask, *fields = np.broadcast_arrays(
             valid, pressure, delta_s, delta_t, cp_mush, rho, solid, liquid, weight, product
@@ -129,14 +135,16 @@ def local_buoyancy(
         i = np.flatnonzero(~mask)[0]
         p, ds, dt, cp, density, rs, rl, w, a = (v.flat[i] for v in fields)
         reason = 'inconsistent or non-finite terms'
-        if not (ds >= MIN_MUSH_DS and dt >= MIN_MUSH_DT):
+        if not (
+            np.isfinite(ds) and np.isfinite(dt) and ds >= MIN_MUSH_DS and dt >= MIN_MUSH_DT
+        ):
             reason = 'invalid melting interval'
         elif not np.broadcast_to(densities_ok, mask.shape).flat[i]:
             reason = 'invalid phase or mixture density'
         elif cp < MIN_MUSH_CP:
             reason = f'heat capacity below {MIN_MUSH_CP} J/kg/K'
         raise ValueError(
-            f'mush_buoyancy: invalid fractional volume derivative at node {i} ({reason}, '
+            f'mush_buoyancy=local: invalid fractional volume derivative at node {i} ({reason}, '
             f'P={p} Pa, dS={ds} J/kg/K, dT={dt} K, Cp={cp} J/kg/K, '
             f'mixture/solid/melt densities={density}/{rs}/{rl} kg/m^3, '
             f'weight={w}, alpha T/Cp={a} kg K/J)'

@@ -21,6 +21,7 @@ import logging
 import math
 import numbers
 import time
+from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -2116,6 +2117,7 @@ class EntropySolver:
     def __init__(self, parameters: Parameters, entropy_eos: EntropyEOS | None = None):
         self.parameters = parameters
         self.entropy_eos = entropy_eos
+        self._mesh_refused = False
         self.evaluator: object
         self.state: EntropyState
         self._solution: OptimizeResult
@@ -2481,40 +2483,52 @@ class EntropySolver:
         logger.info('Initializing EntropySolver')
         self._initialize_internals()
 
+    def _candidate_mesh(self):
+        """Return the mesh and both pressure grids [Pa] before replacing the current state."""
+        from aragog.mesh import Mesh
+
+        params = self.parameters
+        local = params.phase_mixed.mush_buoyancy == 'local'
+        if local:
+            # A caller can change the mesh settings and supply a new table before reset.
+            params = copy(params)
+            params.mesh = copy(params.mesh)
+            self._mesh_refused = True
+        try:
+            mesh = Mesh(params)
+            n_stag = len(mesh.staggered.radii)
+            basic = np.asarray(mesh.basic_pressure).ravel()
+            staggered = np.asarray(mesh.staggered_pressure).ravel()
+            if staggered.size != n_stag:
+                logger.warning(
+                    'mesh.staggered_pressure length %d != mesh.staggered.radii '
+                    'length %d, slicing to the latter',
+                    staggered.size,
+                    n_stag,
+                )
+                staggered = staggered[:n_stag]
+            if local:
+                check_mush_table(self.entropy_eos, basic, 'basic')
+                check_mush_table(self.entropy_eos, staggered, 'staggered')
+        except Exception:
+            if local and hasattr(self, 'state'):
+                self.entropy_eos = self.state.phase_staggered._eos
+            raise
+        return mesh, basic, staggered
+
     def _initialize_internals(self) -> None:
         """Build mesh, BCs, and entropy phase evaluators."""
 
-        # Build mesh and BCs without the T-based phases
-        from aragog.mesh import Mesh
-
-        mesh = Mesh(self.parameters)
+        mesh, P_basic, P_stag = self._candidate_mesh()
         bc = BoundaryConditions(self.parameters, mesh)
 
-        # Create a lightweight evaluator-like object
         class _EntropyEvaluator:
             pass
 
         self.evaluator = _EntropyEvaluator()
         self.evaluator.mesh = mesh
         self.evaluator.boundary_conditions = bc
-
-        # Cache flattened (1D) mesh arrays for the hot path.
-        # Mesh stores (N,1) column vectors; we flatten once here.
-        # The truth source for n_stag is mesh.staggered.radii — some
-        # mesh builds give mesh.staggered_pressure a different shape
-        # (e.g., one extra entry for boundary handling) so we slice
-        # the pressure array to match.
-        self._n_stag = int(np.asarray(mesh.staggered.radii).shape[0])
-        P_basic = np.asarray(mesh.basic_pressure).ravel()
-        P_stag = np.asarray(mesh.staggered_pressure).ravel()
-        if P_stag.shape[0] != self._n_stag:
-            logger.warning(
-                'mesh.staggered_pressure length %d != mesh.staggered.radii '
-                'length %d, slicing to the latter',
-                P_stag.shape[0],
-                self._n_stag,
-            )
-            P_stag = P_stag[: self._n_stag]
+        self._n_stag = len(mesh.staggered.radii)
         self._area_flat = np.asarray(mesh.basic.area).ravel()
         self._volume_flat = np.asarray(mesh.basic.volume).ravel()
         self._r_basic_flat = np.asarray(mesh.basic.radii).ravel()
@@ -2674,9 +2688,6 @@ class EntropySolver:
             **phase_kwargs,
         )
         phase_basic.set_pressure(P_basic)
-        if self.parameters.phase_mixed.mush_buoyancy == 'local':
-            check_mush_table(self.entropy_eos, P_basic, 'basic')
-            check_mush_table(self.entropy_eos, P_stag, 'staggered')
 
         # The core_module CMB boundary layer at the CMB pressure: the bottom cell's state and
         # the layer's state, updated together.
@@ -2770,6 +2781,7 @@ class EntropySolver:
         self._t_ref_yr = 1e5 / SECS_PER_YEAR  # time0 [yr]; Aragog convention, not SPIDER
         self._r_ref = 6.371e7  # radius0 [m]
         self._dSdr_ref = self._S_ref / self._r_ref  # [J/kg/K/m]
+        self._mesh_refused = False
 
     def _check_separation_law(self, eta_solid: npt.NDArray | None = None) -> None:
         """Refuse a separation flux that has more than 1 peak in the melt fraction.
@@ -3568,20 +3580,23 @@ class EntropySolver:
         """Reset for a new integration (PROTEUS coupling loop).
 
         Re-reads the EOS mesh file if eos_method=2, then rebuilds
-        the mesh, BCs, and entropy state. Matches Solver.reset().
+        the mesh, BCs, and entropy state. If the local law rejects a grid,
+        the solver retains the previous mesh and phase tables. Supply valid
+        settings and tables and reset again before calling solve().
         """
         logger.info('Resetting EntropySolver')
         # Pressure, entropy and cell masses of the old mesh give the compression enthalpy; its
         # mass coordinates carry the entropy onto the new mesh.
         P_old, S_old, mass_old = self._snapshot_for_compression()
         try:
-            self._xi_pre_resolve = self.staggered_mass_coordinates.copy()
+            old_coordinates = self.staggered_mass_coordinates.copy()
         except (AttributeError, TypeError):
-            self._xi_pre_resolve = None
+            old_coordinates = None
         if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
             read_structure_file(self.parameters.mesh)
             _validate_eos_radius_range(self.parameters.mesh)
         self._initialize_internals()
+        self._xi_pre_resolve = old_coordinates
         self._last_compression_J = self._compute_compression_work(P_old, S_old, mass_old)
 
     def _snapshot_for_compression(self):
@@ -6347,7 +6362,7 @@ class EntropySolver:
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
         RuntimeError
-            When the refused attempt changed the start state, so no repeat can run.
+            When the local law refused a mesh, or a repeat would start from a changed state.
         SurfaceChangeError
             When the surface changed by more than ``surface_temperature_step_cap`` in the call, or
             when a step cap ended a call with this cap at its start time.
@@ -6361,6 +6376,10 @@ class EntropySolver:
             the solution at the start of the call. If CVODE fails for another reason,
             the energy replay logs the error.
         """
+        if self._mesh_refused:
+            raise RuntimeError(
+                'mush_buoyancy=local rejected the mesh. Supply valid tables and reset before solve.'
+            )
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
         self._stable_line_logged = False

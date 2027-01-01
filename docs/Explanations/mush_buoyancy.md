@@ -49,6 +49,8 @@ Let $\Delta T=T_\mathrm{l}-T_\mathrm{s}$ and $T_\mathrm{fus}=(T_\mathrm{s}+T_\ma
 
 With `cp_blend = "linear"`, the NumPy solver instead interpolates expansivity and heat capacity linearly in melt fraction between the two phase boundaries.
 Only `"mean"` permits this choice.
+The compiled JAX evaluator uses the latent heat model even if `cp_blend = "linear"`.
+Use `cp_blend = "latent"` for agreement between the two evaluators.
 
 Before the phase blend, the local law gives the volume derivative above.
 The local heat capacity for flow is $T(\partial S/\partial T)_P$ because temperature and entropy both vary linearly with melt fraction.
@@ -68,7 +70,8 @@ It uses this value in $T/c_p$ on the entropy gradient in conduction, in the quas
 This keeps the change of law specific to buoyancy and the adiabat.
 The core boundary layer in `core_module` uses the expansivity of the phases without the phase change term.
 
-The stagnant lid stress and the heat flux into the base of a surface lid both use the chosen mixture expansivity.
+The stagnant lid stress and the heat flux into the base of a surface lid both use the expansivity of the cell after the phase blend.
+The buoyancy law sets the mixture term in this blend.
 Their thermal diffusivity keeps the same $c_p$ as conduction.
 
 ### What the choice changes
@@ -96,11 +99,14 @@ For each planet we compare the age under `"local"` with the age under `"mean"`.
 We assume that the first pair of stored states on opposite sides of each melt fraction contains the first descent through that value.
 At 5 % and 2 % melt the interpolated ages differ by less than 0.1 %.
 The time differences are smaller than the intervals between stored states.
-All 4 ranges include zero and together span -1.2 % to +0.8 %.
+For each planet at each melt fraction, the stored states give an interval for the percentage change in age.
+The lower limit compares the earliest possible age under `"local"` with the latest under `"mean"`.
+The upper limit compares the latest under `"local"` with the earliest under `"mean"`.
+All 4 intervals include zero and together span -1.2 % to +0.8 %.
 
-At 8.53 % melt the smaller planet reaches this state earlier under `"local"`.
-Linear interpolation gives a decrease of 2.2 %.
-The stored states bound the decrease between 0.6 % and 2.8 %.
+At 8.53 % melt the smaller planet illustrates a difference that the stored states can resolve.
+Under the same assumption about the first descent, this planet reaches 8.53 % melt between 0.6 % and 2.8 % earlier under `"local"`.
+Linear interpolation gives a decrease in age of 2.2 %.
 
 We expect a planet that loses its atmosphere while some melt is left to lie between these cases, because its last melt freezes under a bare surface.
 
@@ -112,9 +118,10 @@ We expect a planet that loses its atmosphere while some melt is left to lie betw
   Each density must be at least 1 kg/m³ and the heat capacity for flow at least 100 J/kg/K.
   Below these limits a numerical floor can change the volume derivative.
   At each new mesh the solver checks both ends of the melt interval at every cell and face pressure, even for pure phases.
-  It rejects an invalid table before the first step on that mesh and reports the node and pressure.
+  If a table fails this check, the error identifies the law, grid, node and pressure.
+  After a failed reset the solver retains the previous mesh and tables. Supply valid tables and reset the solver before the next step.
   During a step NumPy raises `ValueError` and the compiled phase evaluator returns non-finite values at the affected nodes.
-- The volume derivative can be negative where melt is denser than solid. The mixture term in the adiabat retains this sign. For convection the solver maps a negative expansivity to a small positive value. This greatly reduces the buoyancy but still allows convection.
+- The volume derivative can be negative where melt is denser than solid. The mixture term in the adiabat retains this sign. For convection the solver maps a negative expansivity to a small positive value. This numerical bound suppresses the flow driven by buoyancy. The convective heat flux can remain positive and also depends on the lower limit on thermal diffusivity.
 - The coefficient governs [convection](heat_transport.md#convection-mixing-length-theory). The relative motion of melt and crystals has a separate [separation law](two_phase_flow.md).
 
 **Where this is checked.** [The derivative of the volume and both flow regimes](../Validation/mush_buoyancy.md).
