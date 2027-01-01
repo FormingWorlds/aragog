@@ -312,19 +312,28 @@ def test_supply_requires_nonnegative_finite_diffusivity(floor):
 
 
 @pytest.mark.physics_invariant
-def test_only_growth_sets_the_flag_where_the_stops_overlap():
-    """At the same thickness either stop can slow the front, depending on the basal flux."""
-    s = _column(thin=True, stops=(1250.0, 1400.0))
+@pytest.mark.parametrize('supply', [True, False])
+def test_only_growth_sets_the_flag_where_the_stops_overlap(caplog, supply):
+    """At a common thickness the lower stop can slow melt-back without limiting growth."""
+    caplog.set_level('INFO', logger='fwl.aragog')
+    s = _column(
+        enabled=supply, floor=0.0 if supply else 0.001, thin=True, stops=(1250.0, 1400.0)
+    )
     y = s._S0.copy()
     y[s._n_stag - 1] = s._lid_S_sol + 20.0
     y[-2] = 0.79 * s._lid_h_top
-    for shape, growing in [(0.0, True), (15.0, False)]:
+    for shape, growing in [(15.0, False), (0.0, True)]:
         y[-1] = y[-2] * s._lid_hv.profile_heat(shape, 500.0, s._lid_T_sol)
         s._dSdt_single(0.0, y)
         ev = s._lid_last
-        assert ev.rates.w == 1.0 and 0.0 < ev.rates.stop < 1.0
+        assert ev.rates.w == 1.0 if supply else ev.rates.w > 0.0
+        assert 0.0 < ev.rates.stop < 1.0
         assert ev.rates.ddelta > 0.0 if growing else ev.rates.ddelta < 0.0
-        assert s._lid_stop_with_melt(ev) is growing
+        assert s._lid_stop_with_melt(ev) is (growing and supply)
+        caplog.clear()
+        s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+        assert ('Lid growth stops with melt' in caplog.text) is (growing and supply)
+        assert ('the growth stop holds' in caplog.text) is (growing and not supply)
 
 
 @pytest.mark.physics_invariant
