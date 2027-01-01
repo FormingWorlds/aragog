@@ -225,7 +225,7 @@ With `outer_boundary_condition = 4` and `lid_mush_base`, the caller sets `surfac
 
 $$F_s = k\, (T_b - T_\mathrm{surf})\, \frac{f_s'(0)}{\sqrt{\delta^2 + (10^{-5}\,\mathrm{m})^2}}.$$
 
-At a fixed temperature drop and profile shape the flux falls as the lid thickens. The open fraction $1 - w$ carries that fraction of the prescribed flux unless the caller sets [the 4 options for the open part](#the-open-part-within-a-call).
+At a fixed temperature drop and profile shape the flux falls as the lid thickens. The lid covers a fraction $w$ of the surface. The rest carries the fraction $1 - w$ of the prescribed flux, unless the caller sets all [4 options for the open part](#the-open-part-within-a-call).
 
 The weight is $w = 1 - g\,(1 - w_\mathrm{s})$, with $g$ the floor weight of [the base at the solidus](#the-base-at-the-solidus) and $w_\mathrm{s}$ the existence weight of [the crust section](#when-the-crust-exists-and-when-it-goes) for the steady crust under the atmosphere surface $T_\mathrm{s}$ (the held surface, or without one the surface of the lid), $\delta_\mathrm{eq} = k (T_b - T_\mathrm{s}) / F_b$. $w_\mathrm{s}$ is 0 when $T_\mathrm{s}$ lies at or above $T_b$, or, without a held surface, when the prescribed flux is 0 or below; otherwise it is 1 when $F_b \le 0$. For $F_b > 0$ it falls to 0 as $T_\mathrm{s}$ rises to $T_b$, so the weight has no step at the onset: $w_\mathrm{s} = 0.5$ where $T_b - T_\mathrm{s} = F_b\,\delta_\mathrm{on} / k$.
 
@@ -233,9 +233,12 @@ At $g = 0$ the lid therefore acts with weight 1 under any atmosphere, and its ba
 
 Without `surface_temperature`, the solver finds the surface temperature that gives the prescribed flux by conduction. If that temperature falls below 1 K, the solver sets it to 1 K and the crust carries less heat than prescribed. If it exceeds the upper limit of 1 K below the base temperature, the profile keeps the drop of 1 K, and the surface flux stays the prescribed one.
 
-The caller can also set `lid_surface_flux_cap`, the flux that the last atmosphere solve gave the lid. If conduction at the held surface exceeds this cap $C$, the solver finds a new surface temperature $T_s$. The flux cannot exceed $C + F' (T_s - T_\mathrm{held})$, where $F'$ is `lid_surface_flux_slope` in W/m²/K. With no slope the limit is $C$. With a positive slope the limit can be negative, because $T_s$ stays at least 1 K below $T_b$ even under a hotter atmosphere. Heat then enters the lid through its surface.
+The caller can also set `lid_surface_flux_cap`, the flux that the last atmosphere solve gave the lid.
+With a prescribed atmospheric temperature and no shared surface, the solver first calculates conduction at the lower of the prescribed temperature and the base temperature minus 1 K. If this flux is at most the cap $C$, the lid keeps this temperature and flux. The slope has no effect.
 
-The basal flux lags behind the surface flux. Once the profile adjusts, the thickness changes at about $(F_s - F_b) / (W(S_f) - H(T_s))$, the rate for a straight profile. Here $H(T_s)$ is the heat content per volume of the crust at its surface temperature, in the measure of $W$. In a melt-back call the rate was 0.97 to 1.00 times this estimate. The cap can also act while the lid grows. If the surface slope $f_s'(0)$ rises fast enough, the thicker lid conducts more than it did at the start of the call.
+If conduction exceeds $C$, the solver calculates a new surface temperature $T_s$. The upper limit on the flux is then $C + F' (T_s - T_\mathrm{held})$, where $F'$ is the slope `lid_surface_flux_slope` in W/m²/K. Without a slope, the limit is $C$. Under a hot atmosphere, a positive slope can make the limit negative. The flux can change sign when the cap takes effect.
+
+Even as the lid grows, the cap can take effect if the temperature gradient at the surface increases. The basal flux can lag behind the surface flux. The heat balance at the base sets the rate of growth or retreat.
 
 For its next solve the atmosphere needs the conductance from the melt to its surface. The output `lid_conductance` gives $k f_s'(0) / \delta$, with the slope at least 0.1; PROTEUS blends it in parallel with its skin, capped at the skin conductance. With the mush base, on every outer boundary, the output `T_magma` is the melt temperature at the crust base where the lid acts: $w T_b + (1 - w) T_m$, with $T_m = \max(T_\mathrm{node}, T_b)$ and $T_\mathrm{node}$ the top basic node ([the open part within a call](#the-open-part-within-a-call), below). Outgassing reads this value, so it runs at the melt below a crust and takes no account of the crust as a barrier to gas. The atmosphere module of PROTEUS takes another melt temperature while a lid is live. It is the mean of $T_b$ and $T_m$ with the weights $w$ times the lid conductance (after the cap) and $1 - w$ times the skin conductance. This mean gives the heat flow of both paths together.
 
@@ -385,7 +388,12 @@ In this mode the lid uses closed forms instead of the tables. The heat content p
 
 ## Under a fixed surface temperature
 
-With `outer_boundary_condition = 5` the lid surface stays at the boundary temperature $T_\mathrm{surf}$, even above $T_b$. The lid energy sets the shape of the profile at that temperature. For $F_b > 0$ the steady thickness is $\delta_\mathrm{eq} = k (T_b - T_\mathrm{surf}) / F_b$ where $T_b > T_\mathrm{surf}$. Without `lid_mush_base` the cover falls to zero where $T_b \le T_\mathrm{surf}$. With the default mush base a lid over solid rock keeps full cover, so a hot surface can supply heat to it.
+With a fixed surface temperature (`outer_boundary_condition = 5`), the lid surface stays at that temperature $T_\mathrm{surf}$. When the surface is colder than the base, the solver uses the heat content of the lid to find the shape of the temperature profile within its bounds.
+For $F_b > 0$ the steady thickness is $\delta_\mathrm{eq} = k (T_b - T_\mathrm{surf}) / F_b$ where $T_b > T_\mathrm{surf}$.
+
+When the surface is at least as hot as the base, the cover falls to zero without `lid_mush_base` or with `lid_base_supply`. With `lid_mush_base = true` and `lid_base_supply = false`, a lid over solid rock keeps full cover.
+
+When the fixed surface is hotter than the base, the heat content of the profile decreases as its shape parameter increases. The solver assumes the opposite order and selects a shape bound. The profile can then contain a different amount of heat from the lid.
 
 The surface flux is $F_\mathrm{top} = w F_s + (1 - w) F_\mathrm{grid}$, with $w$ the cover, $F_s$ the conduction through the lid and $F_\mathrm{grid}$ the conduction of the top cell to the fixed surface over the half cell.
 
@@ -399,6 +407,7 @@ The settings of the lid, with their defaults and the values the solver refuses, 
 - The default mush base gives a lid over solid rock a weight of 1. The supply law uses $F_c$ to set the weight even over solid rock.
 - With [a prescribed atmospheric temperature](#the-lid-under-an-atmosphere) without the open part, the lid surface stays at least 1 K below the base. An active flux cap with a positive slope can still give an inward surface flux. A [fixed surface temperature](#under-a-fixed-surface-temperature) has no such temperature limit.
 - With [a shared surface](#limits-of-the-open-part), heat can enter the mantle while the surface loses heat. This can happen when the skin limits the conductance of a thin lid or when the temperature drop is below 1 K.
+- In a constructed case, a 10 m lid starts with the heat content of rock 100 K below the solidus. The surface stays 100 K above the solidus. After 0.000001 yr, the lid loses 400,040 W/m² through its base. This example does not show how often a coupled run reaches such a state.
 - In each of 4 column calculations, heat flowed inwards for about 17 s after closure. The largest inward heat per unit surface area was 233 J/m². In each of these calls, the inward heat was less than $5\times10^{-9}$ of the heat lost through the lid. A coupled calculation saved only the endpoints of a call with 1,223 steps. The sign between them is unknown.
 - The lid counts as solid rock in `Phi_global`, `Phi_global_vol` and the melt-step limit of a call. The rest of the top cell counts with its own melt fraction.
 - The lid stops growing at 0.8 of the top-cell width (one log line per run). The integrator can leave a crust slightly above this stop; the step check accepts up to 10⁻³ above it and records the largest excess of each call as `lid_cap_excess` on the solution.
