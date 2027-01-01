@@ -200,6 +200,7 @@ def test_rhs_zero_extra_eos_lookups() -> None:
     params_off = _make_abe_solid_params(SolidRheologyParams(enabled=False), number_of_nodes=20)
     solver_off = _make_solver(params_off)
     mesh_jax, eos_jax, params_jax_off, _ = _build_jax_bundle(solver_off)
+    assert params_jax_off.rheology.enabled is False
 
     params_on = _make_abe_solid_params(SolidRheologyParams(enabled=True), number_of_nodes=20)
     solver_on = _make_solver(params_on)
@@ -233,7 +234,8 @@ def test_rhs_zero_extra_eos_lookups() -> None:
         side_effect=_make_jax_spy('on'),
     ):
         _ = compute_fluxes(s_stag, 0.0, eos_jax, params_jax_on, mesh_jax, H_zero)
-    assert jax_lookups['on'] - jax_lookups['off'] == 0
+    assert jax_lookups['off'] > 0
+    assert jax_lookups['on'] == jax_lookups['off']
 
 
 def test_rhs_viscous_mlt_core_call_counts(monkeypatch) -> None:
