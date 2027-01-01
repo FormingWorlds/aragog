@@ -401,11 +401,15 @@ def test_local_mesh_limits(monkeypatch, nodes, field, phase, value, reset):
         local.reset()
 
 
-def _entropy_profile(mesh):
+def _entropy_profile(settings):
     """Return specific entropy [J/kg/K] linear in mass fraction between cell centres."""
-    assert mesh.mass_coordinates
-    faces = np.linspace(mesh.inner_radius, mesh.outer_radius, mesh.number_of_nodes)
-    # On this uniform mesh, the cube of the mass radius [m] is affine in enclosed mass.
+    assert settings.mass_coordinates
+    assert settings.cmb_cell_thickness == 0 and settings.surface_cell_thickness in (
+        0,
+        'uniform',
+    )
+    faces = np.linspace(settings.inner_radius, settings.outer_radius, settings.number_of_nodes)
+    # The faces are uniform in mass radius xi [m]. Enclosed mass is affine in xi cubed.
     xi3 = ((faces[1:] + faces[:-1]) / 2.0) ** 3
     return 3100.0 - 400.0 * (xi3 - xi3[0]) / (xi3[-1] - xi3[0])
 
@@ -423,14 +427,16 @@ def test_refused_mesh_keeps_old_pressures_and_tables(monkeypatch, replace_table)
     params.phase_mixed.mush_buoyancy = 'local'
     solver = EntropySolver(params, entropy_eos=eos)
     solver.initialize()
-    old_coordinates = solver.staggered_mass_coordinates.copy()
+    # The first reset leaves a remap pending when the next mesh fails its checks.
+    first_profile = _entropy_profile(params.mesh)
+    first_coordinates = solver.staggered_mass_coordinates.copy()
     params.mesh.outer_radius *= 1.02
     solver.reset()
-    np.testing.assert_array_equal(solver._xi_pre_resolve, old_coordinates)
+    np.testing.assert_array_equal(solver._xi_pre_resolve, first_coordinates)
     mesh, state = solver.evaluator.mesh, solver.state
     old_radius = mesh.settings.inner_radius
     faces, centres = solver._P_basic_flat.copy(), solver._P_stag_flat.copy()
-    initial = _entropy_profile(params.mesh)
+    second_profile = _entropy_profile(params.mesh)
     params.mesh.inner_radius += 4000.0
     candidate = Mesh(params).staggered_pressure.ravel()
     bad = candidate[3]
@@ -453,12 +459,15 @@ def test_refused_mesh_keeps_old_pressures_and_tables(monkeypatch, replace_table)
             solver.reset()
         assert solver.evaluator.mesh is mesh and solver.state is state
         assert mesh.settings.inner_radius == pytest.approx(old_radius, rel=0, abs=0)
-        np.testing.assert_array_equal(solver._xi_pre_resolve, old_coordinates)
+        np.testing.assert_array_equal(solver._xi_pre_resolve, first_coordinates)
         np.testing.assert_array_equal(solver._P_basic_flat, faces)
         np.testing.assert_array_equal(solver._P_stag_flat, centres)
         np.testing.assert_array_equal(state.phase_staggered.pressure.ravel(), centres)
         assert solver.entropy_eos is state.phase_staggered._eos is eos
-        solver.set_initial_entropy(_pick_mushy_S(eos))
+        solver.set_initial_entropy(first_profile)
+        np.testing.assert_allclose(
+            solver._S0, second_profile, rtol=8 * np.finfo(float).eps, atol=0
+        )
         with pytest.raises(RuntimeError, match='reset'):
             solver.solve()
 
@@ -466,7 +475,7 @@ def test_refused_mesh_keeps_old_pressures_and_tables(monkeypatch, replace_table)
     solver.reset()
     np.testing.assert_array_equal(solver._P_stag_flat, candidate)
     assert solver.state.phase_staggered._eos is tables
-    solver.set_initial_entropy(initial)
+    solver.set_initial_entropy(second_profile)
     np.testing.assert_allclose(
         solver._S0, _entropy_profile(params.mesh), rtol=8 * np.finfo(float).eps, atol=0
     )
@@ -489,7 +498,7 @@ def test_local_mesh_requires_phase_tables():
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('law', ['mean', 'local'])
 def test_reset_preserves_entropy_at_equal_mass_fraction(law):
-    """Remap specific entropy [J/kg/K] once at equal mass fractions between end cell centres."""
+    """Supply entropy [J/kg/K] after each reset at equal mass fractions between centres."""
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters
 
@@ -500,14 +509,20 @@ def test_reset_preserves_entropy_at_equal_mass_fraction(law):
 
     initial = _entropy_profile(params.mesh)
     solver.set_initial_entropy(initial)
-    params.mesh.outer_radius *= 1.02
-    solver.reset()
-    expected = _entropy_profile(params.mesh)
-    assert np.max(np.abs(expected - initial)) > 1.0
-    solver.set_initial_entropy(initial)
-    np.testing.assert_allclose(solver._S0, expected, rtol=8 * np.finfo(float).eps, atol=0)
-    solver.set_initial_entropy(initial)
-    np.testing.assert_array_equal(solver._S0, initial)
+    radius = params.mesh.outer_radius
+    for outer_radius in (1.02 * radius, radius):
+        carried = solver._S0.copy()
+        params.mesh.outer_radius = outer_radius
+        solver.reset()
+        solver.set_initial_entropy(carried)
+        expected = _entropy_profile(params.mesh)
+        assert np.max(np.abs(expected - carried)) > 1.0
+        np.testing.assert_allclose(solver._S0, expected, rtol=8 * np.finfo(float).eps, atol=0)
+
+    # A second start on the same mesh must use the supplied entropy without another remap.
+    restart = initial - 1.0
+    solver.set_initial_entropy(restart)
+    np.testing.assert_array_equal(solver._S0, restart)
 
 
 def test_factory_uses_initialised_law():
@@ -524,6 +539,7 @@ def test_factory_uses_initialised_law():
     solver._check_jax_factory_width(SimpleNamespace(mush_buoyancy='local'))
 
 
+@pytest.mark.physics_invariant
 def test_compiled_phase_input():
     """Check the law name and isolate non-finite entropy on a single pressure row."""
     jax = pytest.importorskip('jax')
@@ -541,7 +557,7 @@ def test_compiled_phase_input():
         return eos.compute_phase_state(p, s, 4.0, 4.0, 0.01, 'local')
 
     state = evaluate(pressure, entropy)
-    # At quarter melt the slope of S(T) is constant up to the solidus.
+    # In the mush S is linear in T, so Cp = T (S - S_sol) / (T - T_sol).
     dT = state.temperature[0] - state.solidus_temperature[0]
     expected = state.temperature[0] * (entropy[0] - solid[0]) / dT
     assert float(state.flow_heat_capacity[0]) == pytest.approx(float(expected), rel=1e-10)
@@ -561,6 +577,10 @@ def test_extra_pressure_after_last_cell(monkeypatch):
     solver.parameters.phase_mixed.mush_buoyancy = 'local'
     pressure = solver._P_stag_flat.copy()
     assert pressure.size == solver.staggered_mass_coordinates.size
+    # Change one retained pressure by one ULP so the old grid cannot pass the comparison.
+    pressure[1] = np.nextafter(pressure[1], pressure[0])
     monkeypatch.setattr(Mesh, 'staggered_pressure', np.append(pressure, np.nan))
     solver.reset()
     np.testing.assert_array_equal(solver._P_stag_flat, pressure)
+    np.testing.assert_array_equal(solver.state.phase_staggered.pressure.ravel(), pressure)
+    assert solver.evaluator.mesh.staggered_pressure.size == pressure.size + 1

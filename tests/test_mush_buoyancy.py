@@ -87,7 +87,8 @@ def test_volume_identity_excludes_a_wrong_density_contrast():
         rho = 48000 / 13
         alpha = (solid - liquid) / (500 * rho)
         args = (2000.0, rho, solid, liquid, 1000.0, 500.0)
-        biased = alpha * (1.0 + 1e-12)
+        # The volume sum is 7 times the absolute contrast. The relative bound is 448 eps.
+        biased = alpha * (1.0 + 2e-13)
         for wrong in (-alpha, biased):
             with pytest.raises(ValueError, match='volume derivative'):
                 local_buoyancy(np.array([wrong]), *args, xp=np)
@@ -206,6 +207,7 @@ def test_local_property_floors(ds, dt):
         (3500.0, 4000.0, 0.0),
         (3500.0, 4000.0, -5000.0),
         (3500.0, 0.5, 3000.0),
+        (0.5, 0.5, 0.5),
     ],
 )
 def test_local_density_floor(rho, solid, liquid):
@@ -262,41 +264,46 @@ def test_small_density_contrast(solid, liquid):
     args = (2000.0, rho, solid, liquid, 1000.0, 500.0)
     with pytest.raises(ValueError, match='volume derivative'):
         local_buoyancy(-alpha, *args, xp=np)
+    for field in local_buoyancy(-alpha, *args, xp=jnp):
+        assert np.isnan(field)
     for xp in (np, jnp):
         a, cp = local_buoyancy(alpha, *args, xp=xp)
         assert float(cp) == pytest.approx(4000.0)
         assert float(a * 2000.0 / cp) == pytest.approx(expected, rel=1e-14, abs=0.0)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.usefixtures('phase_params_type')
 @pytest.mark.parametrize(
-    'rho,solid,liquid,reason',
+    'alpha,rho,solid,liquid,reason',
     [
-        (3500.0, np.inf, np.inf, 'invalid phase or mixture density'),
-        (3500.0, np.inf, 3500.0, 'invalid phase or mixture density'),
-        (3500.0, 3500.0, np.inf, 'invalid phase or mixture density'),
-        (np.inf, 3500.0, 3500.0, 'invalid phase or mixture density'),
-        (1e308, 1.0, 1.0, 'inconsistent or non-finite terms'),
-        (1e308, 2.0, 1.0, 'inconsistent or non-finite terms'),
+        (0.0, 3500.0, np.inf, np.inf, 'invalid phase or mixture density'),
+        (0.0, 3500.0, np.inf, 3500.0, 'invalid phase or mixture density'),
+        (0.0, 3500.0, 3500.0, np.inf, 'invalid phase or mixture density'),
+        (0.0, np.inf, 3500.0, 3500.0, 'invalid phase or mixture density'),
+        (1.0, 1e308, 1.0, 1.0, 'inconsistent or non-finite terms'),
+        (1.0, 1e308, 2.0, 1.0, 'inconsistent or non-finite terms'),
     ],
 )
-def test_nonfinite_volume_terms(rho, solid, liquid, reason):
+def test_nonfinite_volume_terms(alpha, rho, solid, liquid, reason):
     """Reject infinite densities and overflow of the volume terms."""
     jnp = pytest.importorskip('jax.numpy')
-    args = (1.0, 1000.0, rho, solid, liquid, 0.1, 1.0)
-    with pytest.raises(ValueError, match=reason):
+    # Zero expansivity isolates the density check. The last row overflows both terms.
+    args = (alpha, 1000.0, rho, solid, liquid, 0.1, 1.0)
+    with np.errstate(all='raise'), pytest.raises(ValueError, match=reason):
         local_buoyancy(*args, xp=np)
     for field in local_buoyancy(*args, xp=jnp):
         assert np.isnan(field)
 
 
+@pytest.mark.physics_invariant
 def test_mesh_property_limits():
     """Accept the lower bounds and report the first invalid node at its pressure in Pa."""
     from types import SimpleNamespace
 
     pressure = np.array([3e9, 2e9, 1e9])
     density = {'solid': np.ones(3), 'melt': np.ones(3)}
-    # The first node has Cp = 100 J/kg/K at the solidus. The others test dS and dT.
+    # Each node tests one limit, solidus Cp of 100 J/kg/K, dS of 1e-10 J/kg/K or dT of 1e-10 K.
     span = np.array([100.0, 1e-10, 1000.0])
     temperature = {
         'solid': np.array([1000.0, 1000.0, 1e-10]),
@@ -308,12 +315,26 @@ def test_mesh_property_limits():
         np.testing.assert_array_equal(p, pressure)
         return {'density': density, 'temperature': temperature}[name][phase]
 
+    def entropy(p, values):
+        """Return the boundary entropy [J/kg/K] on the prescribed pressures [Pa]."""
+        np.testing.assert_array_equal(p, pressure)
+        return values
+
     table = SimpleNamespace(
         _lookup_at_phase_boundary=lookup,
-        solidus_entropy=np.zeros_like,
-        liquidus_entropy=lambda p: span,
+        solidus_entropy=lambda p: entropy(p, np.zeros_like(span)),
+        liquidus_entropy=lambda p: entropy(p, span),
     )
     check_mush_table(table, pressure, 'basic')
+    span[1] = np.nextafter(1e-10, 0)
+    with pytest.raises(ValueError, match='basic node 1 .*dS='):
+        check_mush_table(table, pressure, 'basic')
+    span[1] = 1e-10
+    for boundary in (np.nextafter(2e-10, 0), 1e-10):
+        temperature['melt'][2] = boundary
+        with np.errstate(all='raise'), pytest.raises(ValueError, match='basic node 2 .*dT='):
+            check_mush_table(table, pressure, 'basic')
+    temperature['melt'][2] = 2e-10
     for phase in ('solid', 'melt'):
         density[phase][1:] = 0.5
         message = rf'basic node 1 at P=2000000000[.]0 Pa has {phase} density=0[.]5'
