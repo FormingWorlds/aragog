@@ -4,9 +4,9 @@ How does Aragog give CVODE the derivatives of the rates that it integrates?
 JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
 A forward pass is the derivative of all rates along 1 direction, and a reverse pass is the derivative of 1 number by all state variables.
 Where each rate depends only on a few cells, 3 to 5 forward passes give the whole matrix.
-With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes.
-Both forms need a mesh of at least 3 cells, and 1 more forward pass checks the matrix.
-A sub-grid lid, a stratified core and [some other options](#when-the-matrix-is-dense) need the dense matrix.
+With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes, and a [sub-grid lid](#the-sub-grid-lid) with this law needs 2 more forward passes.
+These forms need a mesh of at least 3 cells, and 1 more forward pass checks the matrix.
+A stratified core and [some other options](#when-the-matrix-is-dense) need the dense matrix.
 
 CVODE, the integrator of the SUNDIALS library, advances the mantle state in time.
 At each implicit step it needs the rates of change of the state variables, also called the right-hand side (RHS).
@@ -93,7 +93,7 @@ A cold, stiff layer can form at the top of a solid mantle: the [stagnant lid](so
 With the solid rheology and [`stress_closure_mode = "lid"`](solid_state_convection.md#8-stress-closure-modes), the convection of the whole mantle below sets the stress on this lid and so its viscosity.
 Every rate can then depend on every cell, so the groups above are not enough on their own.
 
-Aragog still needs only a few passes in `core_module` with the default `lid_base_mode = "rheological"`, on a mesh of at least 3 cells without a sub-grid lid or a stratified core.
+Aragog still needs only a few passes in `core_module` with the default `lid_base_mode = "rheological"`, on a mesh of at least 3 cells without a stratified core.
 In this form the law first reduces the mantle to 7 numbers, and each face then uses only these numbers and a few cells:
 
 | Number | Unit | Meaning |
@@ -121,6 +121,28 @@ $$
 This makes 14 forward and 7 reverse passes, and 1 more forward pass checks the matrix.
 Their number does not grow with the number of cells.
 
+### The sub-grid lid
+
+With [`subgrid_lid = true`](surface_lid.md) the state has 2 more variables: the thickness $\delta$ and the heat $E_\mathrm{lid}$ of the crust at the surface.
+With the lid stress law, in `core_module` and with `lid_base_mode = "rheological"`, a few passes still give the matrix, because the lid adds only 3 kinds of links:
+
+- **The lid and the top of the mantle.** The rates of the top cell, of $\delta$ and of $E_\mathrm{lid}$ depend on the 3 top cells and on the 2 lid variables. The rate of the cell below the top one also depends on $\delta$, which sets the length of the first link of a solid crust. The 2 lid variables share groups with cells that these rates do not read, so they need no extra pass.
+- **The 7 numbers.** They stay the same numbers. The lid rates can depend on them through the flux at the lower face of the top cell.
+- **The crust.** Heat flows by conduction through the lid and the [solid cells below it](surface_lid.md#where-the-crust-takes-its-heat-from). A face carries this flux with a weight between 0 and 1: the product of the solid fractions of all cells above the face. Each weight therefore depends on every cell above its face.
+
+Write the weights as $c(y)$. The matrix is then
+
+$$
+J = \left.\frac{\partial f}{\partial y}\right|_{z,c} + \frac{\partial f}{\partial z}\,\frac{\mathrm{d} z}{\mathrm{d} y} + \frac{\partial f}{\partial c}\,\frac{\mathrm{d} c}{\mathrm{d} y}
+$$
+
+A weight changes only the flux through its own face, and so only the 2 cells beside it.
+Every second face can therefore share a pass, and 2 forward passes give the effect of all weights.
+Their derivative $\mathrm{d} c / \mathrm{d} y$ needs no evaluation of the fluxes.
+
+The third term acts only where a cell of the crust is partly solid, in the last 0.5 J/(kg K) above the solidus.
+This is a short time in the life of each cell, but without the term the check below would select the dense matrix there for the rest of the call.
+
 ### The check in every call
 
 A new heat flux can couple cells of 1 group, which makes the grouped matrix wrong.
@@ -147,14 +169,16 @@ Below them, the difference stayed under $10^{-12}$ of the row for mantles of uni
 A false alarm costs only time, because the dense matrix is also correct.
 
 One direction cannot detect every missing term: contributions can cancel or fall below the limit.
-Add each new dependence to `_local_support` in `aragog.solver.cvode_jax`, or to `LID_SHARED` in `aragog.rheology_lid` if it is a new number of the lid stress law (and to `_held_lid` in `aragog.jax.phase` if the lid mask uses it), and test it against the dense matrix.
+An example is the partly covered surface: the heat of the lid then depends on the cell below the top one, through the temperature of the node under the open surface.
+This entry can be less than $3 \times 10^{-6}$ of its row, so the check does not see its loss, and only the comparison with the limit $10^{-9}$ in `tests/test_cvode_jax_lid_matrix.py` guards it.
+Add each new dependence to `_local_support` in `aragog.solver.cvode_jax`, or to `LID_SHARED` in `aragog.rheology_lid` if it is a new number of the lid stress law (and to `_held_lid` in `aragog.jax.phase` if the lid mask uses it). Test it against the dense matrix.
 
 ### When the matrix is dense
 
 For fewer than 3 cells Aragog uses the dense matrix from the first call.
 The following options also select it because a rate can depend on many cells:
 
-- a sub-grid surface lid (`subgrid_lid = true`),
+- a sub-grid surface lid (`subgrid_lid = true`) without the lid stress law,
 - a stratified core with its own shell temperatures (`stratification = true`), and
 - the solid rheology (`[phase_solid.rheology]`) with `stress_closure_mode = "lid"`, the default, unless `core_bc = "core_module"` and `lid_base_mode = "rheological"`.
 
@@ -164,6 +188,7 @@ JAX compiles the reverse program only when a call needs it.
 The [case with the lid stress law](../Validation/numerics.md#the-jacobian-with-the-lid-stress-law) compares the grouped matrix of this law with a forward derivative (`jax.jacfwd`) of the same rates.
 Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate, and a test in `tests/test_cvode_jax_lid_stress.py` does so with the lid stress law and leaves out each of the 7 numbers in turn.
 The dense matrix and the warning must then follow.
+The [case with a sub-grid lid](../Validation/numerics.md#the-jacobian-with-a-sub-grid-lid) compares the matrix in 9 states of the lid, and a test in `tests/test_cvode_jax_lid_matrix.py` leaves out each kind of entry in turn.
 
 ## When the factory itself is the problem
 
@@ -178,6 +203,7 @@ That switch can change both the rates and their derivatives.
 4. If they differ, look for one of these:
     - a missing dependence in `_local_support`,
     - with the lid stress law, a missing number in `LID_SHARED`,
+    - with a sub-grid lid, a long-range link of the crust other than `crust_weights` in `aragog.surface_lid`,
     - a branch that has no derivative: a `tanh` switch that is too narrow, a `where` over a NaN, or a clip.
 
 See [CVODE and JAX](cvode_jax.md) for the solver options and [Heat transport](heat_transport.md) for the fluxes.

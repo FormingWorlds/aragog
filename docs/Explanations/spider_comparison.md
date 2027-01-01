@@ -35,8 +35,8 @@ The Newton iteration inside CVODE therefore builds the Jacobian by finite differ
 With `use_jax_jacobian = true` and a registered factory (PROTEUS registers one for `backend = "jax"`), Aragog uses an analytic Jacobian that JAX derives from the same right-hand side.
 JAX builds the matrix in passes, each a derivative along 1 direction or of 1 number.
 For at least 3 cells, their number does not grow with $N$ where each rate depends only on a few cells.
-The same holds for the lid stress law with `core_bc = "core_module"` and `lid_base_mode = "rheological"`.
-A sub-grid lid, a stratified core and [some other options](jax_jacobian_factory.md#when-the-matrix-is-dense) need the dense matrix.
+The same holds for the lid stress law with `core_bc = "core_module"` and `lid_base_mode = "rheological"`, with or without a sub-grid lid.
+A stratified core and [some other options](jax_jacobian_factory.md#when-the-matrix-is-dense) need the dense matrix.
 
 Where this matters in practice is at the rheological transition.
 The mushy-band fluxes $j_\mathrm{grav}$, $F_\mathrm{mix}$, and the smoothing weight $\mathrm{smth}(\phi)$ are highly non-linear in $S$ on a narrow band around the solidus and liquidus.

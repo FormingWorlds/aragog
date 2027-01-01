@@ -73,7 +73,7 @@ The heat sources are off in this case; a second test on 10 cells has them on.
 Both calculations share the same physical laws.
 
 **Why it matters.** A wrong derivative can slow the Newton iteration.
-With the JAX functions, `core_module` runs with the lid stress law and `lid_base_mode = "rheological"` use this matrix, unless a mesh of fewer than 3 cells, a sub-grid lid or a stratified core selects the dense one.
+With the JAX functions, `core_module` runs with the lid stress law and `lid_base_mode = "rheological"` use this matrix, unless a mesh of fewer than 3 cells or a stratified core selects the dense one.
 
 ![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian.svg#only-light)
 ![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian_dark.svg#only-dark)
@@ -94,6 +94,52 @@ They have almost no effect in `molten` and `front`, whose interior has the visco
     - Test id: `tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative`.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -m reference_pinned --validation-plots`.
     - Test with heat sources: `tests/test_cvode_jax_lid_stress.py::test_internal_heating_keeps_the_full_jacobian` has the same reference and tolerance on 10 cells, with tidal and radiogenic heating of about $10^{-11}$ W/kg each. Its command is `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -k internal_heating`.
+
+## The Jacobian with a sub-grid lid
+
+**Why this check exists.** With [`subgrid_lid = true`](../Explanations/surface_lid.md), the crust at the surface has its own thickness and heat, and the solid cells below it conduct heat as 1 crust.
+The [grouped matrix](../Explanations/jax_jacobian_factory.md#the-sub-grid-lid) must hold each link between this crust and the mantle.
+Some links act only in rare states, for example where the lid covers a part of the surface, so a normal run does not test them.
+
+**What it tests.** The test compares the grouped matrix with a reference matrix in 9 states of the lid, 1 for each branch of its equations, on 10 cells with the `core_module` core boundary and the lid stress law:
+
+- `open`: a thin lid over hot melt, and the lid covers almost none of the surface.
+- `partial cover`: the lid covers about half of the surface.
+- `least drop`: a lid of 19 mm with a surface less than 1 K colder than its base.
+- `growth by melt`: the conduction into the lid takes up all the melt that arrives.
+- `growth with crystals`: more melt arrives than can freeze, and crystals join the crust.
+- `melt back`: the melt below makes the lid thinner.
+- `thickness limit`: the lid is nearly as thick as the limit of 0.8 of the top cell allows.
+- `partly solid crust`: the cells below the lid freeze, and 3 of them are partly solid.
+- `handed over`: a lid of thickness 0, which no longer grows.
+
+Three of the states use a mesh with a cell of 250 m at the core and of 1 km at the surface.
+
+**How we know the right answer.** Forward differentiation of the same rates by 1 state at a time gives each column of the matrix without groups and without the weights of the crust.
+Both calculations share the same physical laws.
+A second test checks that each state is in the branch of its name.
+
+**Why it matters.** On a mesh of 320 levels, the solver spends most of its time on this matrix if it is dense.
+A wrong grouped matrix would slow the Newton iteration, or make the run fall back to the dense matrix.
+
+![Maximum relative error of the Jacobian with a sub-grid lid for each state of the lid](../assets/validation/cvode_lid_matrix.svg#only-light)
+![Maximum relative error of the Jacobian with a sub-grid lid for each state of the lid](../assets/validation/cvode_lid_matrix_dark.svg#only-dark)
+
+**How to read the plot.** Each row of the plot represents one state of the lid.
+Filled symbols show the grouped matrix.
+Hollow symbols show the matrix without the weights of the crust, which link a face to all cells above it.
+For each row of the matrix, the test divides the largest error by the largest absolute reference entry of that row.
+The horizontal axis is the largest of these ratios over all rows, without a unit.
+An error below $10^{-10}$ is drawn at $10^{-10}$.
+All filled symbols must lie on or to the left of the dashed line, the limit of $10^{-9}$.
+The hollow symbol of `partly solid crust` must lie far to the right of the line, because only this state has partly solid cells in its crust.
+
+??? info "Test details"
+    - Reference: the full forward derivative of the nondimensional rates, computed with `jax.jacfwd`.
+    - Tolerance: $10^{-9}$ of the largest absolute reference entry in each row. A zero row must match exactly.
+    - Test id: `tests/test_cvode_jax_lid_matrix.py::test_lid_matrix_against_the_full_derivative`.
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_matrix.py -m reference_pinned --validation-plots`.
+    - Other tests in this file compare the matrix without the supply law and the contact limit, for random states of the top 4 cells and the lid, and with each kind of entry left out.
 
 ## Local entropy limits
 
