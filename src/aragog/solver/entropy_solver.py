@@ -67,6 +67,7 @@ from aragog.config.solver import check_eos_domain_mode, check_eos_domain_toleran
 from aragog.eos.domain import EOSDomainError
 from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+from aragog.eos.mush import check_mush_table
 from aragog.parser import Parameters, read_structure_file
 from aragog.rheology import R_GAS as _R_GAS
 from aragog.rheology_melt import DATA_PRESSURE_MAX, MELT_VISCOSITY_LAWS
@@ -2673,6 +2674,10 @@ class EntropySolver:
             **phase_kwargs,
         )
         phase_basic.set_pressure(P_basic)
+        if self.parameters.phase_mixed.mush_buoyancy == 'local':
+            check_mush_table(self.entropy_eos, P_basic, 'basic')
+            check_mush_table(self.entropy_eos, P_stag, 'staggered')
+
         # The core_module CMB boundary layer at the CMB pressure: the bottom cell's state and
         # the layer's state, updated together.
         self._bl_phase = EntropyPhaseEvaluator(

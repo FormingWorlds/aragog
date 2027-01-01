@@ -10,6 +10,54 @@ MIN_MUSH_CP = 100.0  # J/kg/K
 MIN_MUSH_DENSITY = 1.0  # kg/m^3
 
 
+def check_mush_table(eos, pressure, nodes):
+    """Check the local law over the full melt interval at each mesh pressure.
+
+    Parameters
+    ----------
+    eos : EntropyEOS
+        Phase boundaries and end member tables.
+    pressure : ndarray
+        Node pressures [Pa] in mesh order.
+    nodes : str
+        Name of the grid, basic or staggered.
+
+    Raises
+    ------
+    ValueError
+        A phase interval, density or heat capacity is non-finite or below its limit.
+
+    Notes
+    -----
+    At fixed pressure the specific volume and temperature are linear in melt
+    fraction. The end member densities bound the mixture density. For positive
+    intervals, the minimum of T dS/dT occurs at the solidus.
+    """
+    lookup = eos._lookup_at_phase_boundary
+    ts = lookup('temperature', pressure, 'solid')
+    tl = lookup('temperature', pressure, 'melt')
+    with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
+        ds = eos.liquidus_entropy(pressure) - eos.solidus_entropy(pressure)
+        dt = tl - ts
+        slope = ds / dt
+        cp_s, cp_l = slope * ts, slope * tl
+    for name, values, units, limit in (
+        ('dS', ds, 'J/kg/K', MIN_MUSH_DS),
+        ('dT', dt, 'K', MIN_MUSH_DT),
+        ('solid density', lookup('density', pressure, 'solid'), 'kg/m^3', MIN_MUSH_DENSITY),
+        ('melt density', lookup('density', pressure, 'melt'), 'kg/m^3', MIN_MUSH_DENSITY),
+        ('solidus flow Cp', cp_s, 'J/kg/K', MIN_MUSH_CP),
+        ('liquidus flow Cp', cp_l, 'J/kg/K', MIN_MUSH_CP),
+    ):
+        bad = np.flatnonzero(~np.isfinite(values) | (values < limit))
+        if bad.size:
+            i = bad[0]
+            raise ValueError(
+                f'mush_buoyancy: {nodes} node {i} at P={pressure[i]} Pa has '
+                f'{name}={values[i]} {units}, expected a finite value >= {limit} {units}'
+            )
+
+
 def local_buoyancy(
     alpha, temperature, rho, solid, liquid, delta_s, delta_t, *, xp, weight=1.0, pressure=None
 ):
