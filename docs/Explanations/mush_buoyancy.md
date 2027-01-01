@@ -118,8 +118,10 @@ We expect a planet that loses its atmosphere while some melt is left to lie betw
   Each density must be at least 1 kg/m³ and the heat capacity for flow at least 100 J/kg/K.
   Below these limits a numerical floor can change the volume derivative.
   At each new mesh the solver checks both ends of the melt interval at every cell and face pressure, even for pure phases.
-  If a table fails this check, the error identifies the law, grid, node and pressure.
-  After a failed reset the solver retains the previous mesh and tables. Supply valid tables and reset the solver before the next step.
+  For separation inside a cell, NumPy checks the mixture at the interpolated pressure during the step.
+  If a mixture property fails the mesh check, the error identifies the law, grid, node and pressure.
+  With `strict_range=True`, a phase boundary entropy outside its table raises `RuntimeError` during lookup.
+  When the local law rejects a table during reset, the solver retains the previous mesh and tables. Supply valid tables and reset the solver before the next step.
   During a step NumPy raises `ValueError` and the compiled phase evaluator returns non-finite values at the affected nodes.
 - The volume derivative can be negative where melt is denser than solid. The mixture term in the adiabat retains this sign. For convection the solver maps a negative expansivity to a small positive value. This numerical bound suppresses the flow driven by buoyancy. The convective heat flux can remain positive and also depends on the lower limit on thermal diffusivity.
 - The coefficient governs [convection](heat_transport.md#convection-mixing-length-theory). The relative motion of melt and crystals has a separate [separation law](two_phase_flow.md).
