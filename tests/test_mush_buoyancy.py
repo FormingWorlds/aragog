@@ -89,10 +89,13 @@ def test_volume_identity_excludes_a_wrong_density_contrast():
         args = (2000.0, rho, solid, liquid, 1000.0, 500.0)
         with pytest.raises(ValueError, match='volume derivative'):
             local_buoyancy(np.array([-alpha]), *args, xp=np)
-        trial = jnp.asarray([alpha, -alpha, np.nan])
+        biased = alpha * (1.0 + 1e-6)
+        with pytest.raises(ValueError, match='volume derivative'):
+            local_buoyancy(np.array([biased]), *args, xp=np)
+        trial = jnp.asarray([alpha, -alpha, np.nan, biased])
         expansion, cp = local_buoyancy(trial, *args, xp=jnp)
         for field in (expansion, cp):
-            np.testing.assert_array_equal(np.isfinite(field), [True, False, False])
+            np.testing.assert_array_equal(np.isfinite(field), [True, False, False, False])
         expected = np.copysign(4 / 13000, solid - liquid)
         assert float(expansion[0] * 2000 / cp[0]) == pytest.approx(expected, rel=1e-14)
 
@@ -245,3 +248,62 @@ def test_zero_weight_excludes_nonfinite_mixture():
             )
         assert float(alpha) == 0.0
         assert float(cp) == 100.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.usefixtures('phase_params_type')
+def test_small_density_contrast():
+    """Resolve the sign near equal densities without a relative test on a tiny difference."""
+    jnp = pytest.importorskip('jax.numpy')
+    solid, liquid = 4000.0, 3999.999
+    rho = 2.0 * solid * liquid / (solid + liquid)
+    alpha = (solid - liquid) / (500.0 * rho)
+    for xp in (np, jnp):
+        a, cp = local_buoyancy(alpha, 2000.0, rho, solid, liquid, 1000.0, 500.0, xp=xp)
+        expected = 2 * (solid - liquid) / (solid + liquid) / 1000.0
+        assert float(cp) == pytest.approx(4000.0)
+        assert float(a * 2000.0 / cp) == pytest.approx(expected, rel=1e-14, abs=0.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.usefixtures('phase_params_type')
+@pytest.mark.parametrize('rho,phase', [(3500.0, np.inf), (1e308, 1.0)])
+def test_nonfinite_volume_terms(rho, phase):
+    """Reject infinite phase densities and an overflow of both the product and its bound."""
+    jnp = pytest.importorskip('jax.numpy')
+    args = (0.0 if np.isinf(phase) else 1.0, 100.0, rho, phase, phase, 1.0, 1.0)
+    with pytest.raises(ValueError, match='volume derivative'):
+        local_buoyancy(*map(np.float64, args), xp=np)
+    for field in local_buoyancy(*map(jnp.asarray, args), xp=jnp):
+        assert np.isnan(field)
+
+
+@pytest.mark.physics_invariant
+def test_mesh_property_limits():
+    """Accept exact lower bounds and report the first invalid node, even at overflow."""
+    from types import SimpleNamespace
+
+    from aragog.eos.mush import check_mush_table
+
+    pressure = np.array([3e9, 2e9, 1e9])
+    density = np.ones(3)
+    span = np.full(3, 100.0)
+    temperature = {'solid': np.full(3, 1000.0), 'melt': np.full(3, 2000.0)}
+
+    def lookup(name, p, phase):
+        """Return the density in kg/m³ or the phase temperature in K."""
+        return density if name == 'density' else temperature[phase]
+
+    table = SimpleNamespace(
+        _lookup_at_phase_boundary=lookup,
+        solidus_entropy=np.zeros_like,
+        liquidus_entropy=lambda p: span,
+    )
+    check_mush_table(table, pressure, 'basic')
+    density[1:] = 0.5
+    with pytest.raises(ValueError, match='basic node 1 .*solid density'):
+        check_mush_table(table, pressure, 'basic')
+    density[1:] = 1.0
+    span[2] = 1e308
+    with pytest.raises(ValueError, match='basic node 2 .*liquidus flow Cp=inf'):
+        check_mush_table(table, pressure, 'basic')

@@ -415,6 +415,8 @@ def test_refused_mesh_keeps_old_pressures_and_tables(monkeypatch, replace_table)
     solver = EntropySolver(params, entropy_eos=eos)
     solver.initialize()
     mesh, state = solver.evaluator.mesh, solver.state
+    old_radius = mesh.settings.inner_radius
+    old_coordinates = solver._xi_pre_resolve
     faces, centres = solver._P_basic_flat.copy(), solver._P_stag_flat.copy()
     params.mesh.inner_radius += 4000.0
     candidate = Mesh(params).staggered_pressure.ravel()
@@ -437,6 +439,8 @@ def test_refused_mesh_keeps_old_pressures_and_tables(monkeypatch, replace_table)
         with pytest.raises(ValueError, match='staggered node 3 at P=.*melt density'):
             solver.reset()
         assert solver.evaluator.mesh is mesh and solver.state is state
+        assert mesh.settings.inner_radius == pytest.approx(old_radius)
+        assert solver._xi_pre_resolve is old_coordinates
         np.testing.assert_array_equal(solver._P_basic_flat, faces)
         np.testing.assert_array_equal(solver._P_stag_flat, centres)
         np.testing.assert_array_equal(state.phase_staggered.pressure.ravel(), centres)
@@ -492,3 +496,45 @@ def test_reset_preserves_entropy_at_equal_mass(law):
     np.testing.assert_allclose(solver._S0, expected, rtol=8 * np.finfo(float).eps, atol=0)
     solver.set_initial_entropy(initial)
     np.testing.assert_array_equal(solver._S0, initial)
+
+
+def test_factory_uses_initialised_law():
+    """A settings edit cannot change the active phase state before the next mesh build."""
+    from types import SimpleNamespace
+
+    solver, _ = _front_solver()
+    solver.parameters.phase_mixed.mush_buoyancy = 'local'
+    solver.initialize()
+    solver.parameters.phase_mixed.mush_buoyancy = 'mean'
+    assert solver.state.phase_basic._mush_buoyancy == 'local'
+    with pytest.raises(ValueError, match='mush_buoyancy'):
+        solver._check_jax_factory_width(SimpleNamespace(mush_buoyancy='mean'))
+    solver._check_jax_factory_width(SimpleNamespace(mush_buoyancy='local'))
+
+
+def test_compiled_phase_input():
+    """Check the law name and isolate non-finite entropy on a single pressure row."""
+    pytest.importorskip('jax')
+    eos = entropy_eos_jax()
+    pressure = np.full(4, 20e9)
+    entropy = np.array([3000.0, np.inf, -np.inf, np.nan])
+    with pytest.raises(ValueError, match='mush_buoyancy'):
+        eos.compute_phase_state(pressure, entropy, 4.0, 4.0, 0.01, 'Local')
+    state = eos.compute_phase_state(pressure, entropy, 4.0, 4.0, 0.01, 'local')
+    assert np.isfinite(state.flow_heat_capacity[0])
+    assert np.isnan(state.flow_heat_capacity[1:]).all()
+
+
+def test_extra_pressure_after_last_cell(monkeypatch):
+    """Exclude a trailing boundary pressure from the cell grid before the table check."""
+    from aragog.mesh import Mesh
+
+    solver, _ = _front_solver()
+    solver.parameters.phase_mixed.mush_buoyancy = 'local'
+    expected = solver.staggered_mass_coordinates.size
+    pressure = solver._P_stag_flat.copy()
+    assert expected == pressure.size
+    monkeypatch.setattr(Mesh, 'staggered_pressure', np.append(pressure, pressure[-1]))
+    solver.reset()
+    assert solver.evaluator.mesh.staggered_pressure.size == expected + 1
+    np.testing.assert_array_equal(solver._P_stag_flat, pressure)
