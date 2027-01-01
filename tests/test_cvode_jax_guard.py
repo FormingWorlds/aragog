@@ -72,10 +72,27 @@ def test_the_lid_stress_law_adds_the_cmb_slope_to_cell_1(n):
     assert group[n] == 4 and np.count_nonzero(group == 5) == np.count_nonzero(group == 6) == 1
 
 
+@pytest.mark.parametrize('n', [*range(3, 41), 160, 320])
+def test_the_sub_grid_lid_adds_its_2_states_to_the_groups_of_the_cells(n):
+    """The rates of the top cell, the lid thickness and the lid heat read the 3 top cells and the 2
+    lid states, and the cell below the top one reads the thickness. No other entry is new, the
+    matrix still needs 7 products, and the states of a group share no rate."""
+    rows, columns, group = cj._local_support('core_module', n + 4, 2, lid_stress=True, lid=True)
+    without = cj._local_support('core_module', n + 2, 2, lid_stress=True)
+    entries = set(zip(rows.tolist(), columns.tolist()))
+    top, lid = range(n - 3, n), (n + 2, n + 3)
+    expected = {(i, j) for i in (n - 1, *lid) for j in (*top, *lid)} | {(n - 2, n + 2)}
+    assert entries == expected | set(zip(without[0].tolist(), without[1].tolist()))
+    assert len(set(zip(rows, group[columns]))) == len(rows) == len(entries)
+    np.testing.assert_array_equal(group[:-2], without[2])
+    assert group.max() == without[2].max() == 6
+
+
 def test_rates_that_sum_over_the_column_take_the_dense_form():
-    """The sub-grid lid and the shell of a stratified core sum over many cells, and 2 cells have no
-    3 groups: no local form for them. The lid stress law has one in core_module with a
-    rheological lid base, and not in the other modes or with a fixed base temperature."""
+    """The shell of a stratified core sums over many cells, and 2 cells have no 3 groups: no local
+    form for them. The lid stress law has one in core_module with a rheological lid base, and not
+    in the other modes or with a fixed base temperature. The sub-grid lid has one with this law
+    only."""
 
     def params(**rheology):
         return PhaseParams(rheology=SolidRheologyParams(**rheology))
@@ -87,17 +104,21 @@ def test_rates_that_sum_over_the_column_take_the_dense_form():
         (3, None, None, off, 'energy_balance'),
         (3, None, None, None, 'quasi_steady'),
         (3, None, None, lid, 'core_module'),
+        (3, object(), None, lid, 'core_module'),
     ):
         assert cj._is_local(*case)
     for case in (
         (3, None, None, lid, 'energy_balance'),
         (3, None, None, lid, 'quasi_steady'),
         (3, None, None, fixed, 'core_module'),
-        (3, object(), None, lid, 'core_module'),
+        (3, object(), None, lid, 'energy_balance'),
+        (3, object(), None, fixed, 'core_module'),
+        (3, object(), object(), lid, 'core_module'),
         (3, None, object(), lid, 'core_module'),
         (3, object(), None, off, 'core_module'),
         (3, None, object(), off, 'core_module'),
         (2, None, None, lid, 'core_module'),
+        (2, object(), None, lid, 'core_module'),
         (2, None, None, off, 'core_module'),
     ):
         assert not cj._is_local(*case)
