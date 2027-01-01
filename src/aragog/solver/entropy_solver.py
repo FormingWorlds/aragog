@@ -3257,7 +3257,7 @@ class EntropySolver:
         return tuple(float(v) for v in values)
 
     def _set_lid_open_reference(self, y: npt.ArrayLike) -> None:
-        """Record the initial melt temperature [K] at the surface for diagnostics."""
+        """Save the initial melt temperature [K] with the lid state in case the next call fails."""
         S = self._stag_entropy(np.asarray(y, dtype=float))
         self.state.update(S, float(self.parameters.solver.start_time))
         ph = self.state.phase_staggered
@@ -4517,7 +4517,7 @@ class EntropySolver:
                 f'Lid growth stops with melt at {time_yr:.6e} yr, thickness {ev.delta:.6g} m, '
                 f'melt fraction {melt:.6g}',
             )
-        elif r.stop < 1.0 and at_stop:
+        elif r.stop < 1.0 and at_stop and ev.growth_drive > 0.0:
             self._warn_once(
                 'lid_growth_stop',
                 f'sub-grid lid: the growth stop holds the lid near {cap:.6g} m '
