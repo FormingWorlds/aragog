@@ -1,6 +1,6 @@
 # Heat transport
 
-Aragog assembles the total radial heat flux at each basic node from 4 contributions that the configuration switches on or off:
+The difference between the heat that enters a shell and the heat that leaves it changes its entropy. Aragog assembles the total radial heat flux at each basic node from 4 contributions that the configuration switches on or off:
 
 $$
 F_\mathrm{tot} = F_\mathrm{cond} + F_\mathrm{conv} + F_\mathrm{grav} + F_\mathrm{mix}.
@@ -132,16 +132,16 @@ j_\mathrm{grav} = \rho\,\phi(1-\phi)\,v_\mathrm{rel}\,\mathrm{smth}(\phi),\qquad
 v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\zeta)}{\eta_\mathrm{mix}},
 $$
 
-with $g > 0$ the gravity magnitude (a melt denser than the solid does not drain: a mush density between $\rho_s$ and $\rho_l$ is then at or above $\rho_s$, so the porosity is floored and $v_\mathrm{rel}$ is about 0, see [Two-phase flow](two_phase_flow.md)), $F(\phi)$ the melt-solid mobility (the permeability over porosity, detailed below; `separation_buoyancy` sets its form, see [Two-phase flow](two_phase_flow.md)) and $\eta_\mathrm{mix}$ the drag viscosity selected by `separation_viscosity`.
+with $g > 0$ the gravity magnitude (a melt denser than the solid does not drain: a mush density between $\rho_s$ and $\rho_l$ is then at or above $\rho_s$, so the porosity is floored and $v_\mathrm{rel}$ is about 0, see [Two-phase flow](two_phase_flow.md)), $F(\zeta)$ the melt-solid mobility at the porosity $\zeta$ (the permeability over porosity, detailed below; `separation_buoyancy` sets its form, see [Two-phase flow](two_phase_flow.md)) and $\eta_\mathrm{mix}$ the drag viscosity selected by `separation_viscosity`.
 The default, `"melt"`, is the [viscosity of the melt](melt_viscosity.md), a constant or a law; with the constant it matches SPIDER's `GetGravitationalHeatFlux`.
 The alternative, `"mixture"`, is the rheological-transition-blended mixture viscosity: liquid near and above `phi_rheo`, ramping smoothly to the solid viscosity below it, so settling locks up through the same transition that sets the bulk rheology.
 The corresponding heat flux is
 
 $$
-F_\mathrm{grav} = j_\mathrm{grav}\,L(P),
+F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-where $L(P)$ is the EOS-tabulated, pressure-dependent latent heat of fusion.
+where $L_\mathrm{m}$ (J kg$^{-1}$) is the heat that turns crystals into melt, from the EOS tables at the pressure of the face. The heat flux between 2 cells is the extremum of this product ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
 
 ### Melt-solid mobility across the three Abe regimes
 
@@ -179,7 +179,7 @@ Here $\phi$ is the melt fraction at which the law is evaluated.
 
 ### The flux between 2 cells
 
-At a face, $j_\mathrm{grav}$ is the smallest value of the law between the melt fractions of the 2 cells where the upper cell holds more melt, and the largest value where it holds less. So a cell gives away only a phase that it holds: a mush below clear melt sends no heat up, and a solid below a mush gives no melt. [Settling of crystals](separation_flux.md) explains the rule and its limits.
+At a face, $F_\mathrm{grav}$ is the smallest value of its law between the melt fractions of the 2 cells where the upper cell holds more melt, and the largest value where it holds less. So a cell gives away only a phase that it holds: a mush below clear melt sends no heat up, and a solid below a mush gives no melt. [Settling of crystals](separation_flux.md) explains the rule and its limits.
 
 ## Chemical mixing of melt fraction
 

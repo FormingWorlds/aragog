@@ -1,6 +1,6 @@
 # Phase transitions
 
-Aragog handles solid, liquid, and mixed (partially molten) phases through the `EntropyPhaseEvaluator`, a single phase-aware wrapper around the loaded `EntropyEOS`. The phase state at each radial node is determined by the local entropy relative to the solidus and liquidus entropies at that pressure, with smooth blending across the phase boundaries.
+At each pressure, the solidus and liquidus entropies tell us whether the rock is solid, partially molten or liquid. The `EntropyPhaseEvaluator` reads these values from the equation of state and blends the material properties across each phase boundary.
 
 ## Melt fraction
 
@@ -135,10 +135,13 @@ Limits:
 
 ## Latent heat
 
-The latent heat of fusion enters the entropy equation in two places:
+The latent heat of fusion enters the entropy equation in three places:
 
-- The capacitance $\rho T$ multiplied by $\partial S/\partial t$ already accounts for the energy absorbed or released by melting. There is **no $c_p$ effective spike** at the solidus or liquidus in the entropy formulation, which is what makes it numerically robust through phase transitions where a $T$-form solver would see a divergent effective heat capacity.
-- The pressure-dependent latent heat $L(P)$ multiplies the gravitational-separation mass flux to give $F_\mathrm{grav} = j_\mathrm{grav}\,L(P)$. $L(P) = \tfrac{1}{2}(T_\mathrm{sol}+T_\mathrm{liq})\,(S_\mathrm{liq} - S_\mathrm{sol})$ comes from the EOS tables at each pressure, with an entropy difference of at least 1 J/kg/K. The configuration file must hold the key `latent_heat_of_fusion`, but the solver does not use it.
+- The term $\rho T\,\partial S/\partial t$ includes the energy that melting absorbs and crystallisation releases. The entropy equation needs no effective heat capacity at a phase boundary.
+- The heat of the phase change multiplies the gravitational-separation mass flux. By default it follows from the temperatures, heat capacities and entropies at the solidus and the liquidus ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
+- The mixing flux contains the heat of the whole melting interval, $L(P) = \tfrac{1}{2}(T_\mathrm{sol} + T_\mathrm{liq})(S_\mathrm{liq} - S_\mathrm{sol})$, with an entropy difference of at least 1 J kg$^{-1}$ K$^{-1}$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)). The separation flux takes it with `separation_heat = "interval"`.
+
+Both heats come from the EOS tables at each pressure. No mode uses the key `latent_heat_of_fusion`; the constant-properties mode has no phase change and no latent heat.
 
 ## Solidus and liquidus curves
 

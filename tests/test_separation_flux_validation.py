@@ -18,7 +18,13 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from aragog.rheology_melt import log10_melt_viscosity
-from aragog.separation import PEAK_ERROR, check_single_peak, peak_melt_fraction
+from aragog.separation import (
+    PEAK_ERROR,
+    check_single_peak,
+    heat_flux_law,
+    peak_melt_fraction,
+)
+from aragog.separation import SEPARATION_HEAT_MODES as MODES
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from aragog.solver.entropy_state import _spider_get_smoothing
 from tests.conftest import assert_legend_clear, entropy_eos_jax, needs_eos, opaque_legend
@@ -51,15 +57,20 @@ def _separation_solver(
     return s
 
 
-def _mass_flux(s, g):
-    """Separation mass flux [kg/m^2/s] at the interior faces for the cell positions ``g``: 0 at
+def _heat_law(s, *solid):
+    """Law of the heat flux of separation of the numpy path [W/m^2]."""
+    return heat_flux_law(s.state.separation_law(*solid), *s.state._moving_heat_ends)
+
+
+def _flux(s, g):
+    """Heat flux of separation [W/m^2] at the interior faces for the cell positions ``g``: 0 at
     the solidus and 1 at the liquidus."""
     s.dSdt(0.0, _profile(s, g))
-    return np.asarray(s.state._mass_flux).ravel()[1:-1].copy()
+    return s.state.jgrav_heat[1:-1].copy()
 
 
-def _jax_mass_flux(s, entropy, eos=None, **mesh_fields):
-    """Separation mass flux of the JAX path at all nodes [kg/m^2/s] for the cell entropies
+def _jax_flux(s, entropy, eos=None, **mesh_fields):
+    """Heat flux of separation of the JAX path at all nodes [W/m^2] for the cell entropies
     [J/kg/K], with other EOS tables or other fields of the mesh, for example ``gravity``."""
     import equinox as eqx
     import jax.numpy as jnp
@@ -73,7 +84,7 @@ def _jax_mass_flux(s, entropy, eos=None, **mesh_fields):
         )
     args = eos or entropy_eos_jax(), PhaseParams.from_parameters(s.parameters), mesh
     fluxes = compute_fluxes(jnp.asarray(entropy), 0.0, *args, jnp.zeros(s._n_stag))
-    return np.asarray(fluxes.mass_flux)
+    return np.asarray(fluxes.jgrav_heat)
 
 
 def _missing_phase(j, below, above):
@@ -98,23 +109,31 @@ def test_no_cell_exports_a_phase_that_it_does_not_hold(rheology):
     pairs = [
         np.where(np.arange(n) % 2 == 0, a, b) for a, b in itertools.product(G_CELLS, repeat=2)
     ]
-    flux = np.array([_mass_flux(s, g) for g in pairs])
+    flux = np.array([_flux(s, g) for g in pairs])
     below, above = np.array(pairs)[:, :-1], np.array(pairs)[:, 1:]
     bad = _missing_phase(flux, below, above)
     assert not bad.any(), (bad.sum(), below[bad][:3], above[bad][:3], flux[bad][:3])
-    assert flux.max() > 1e-6
+    assert flux.max() > 1.0
 
     eos, params = entropy_eos_jax(), PhaseParams.from_parameters(s.parameters)
     mesh = MeshArrays.from_numpy_mesh(s.evaluator.mesh)
     entropies = jax.numpy.asarray(np.array([_profile(s, g) for g in pairs]))
     zero = jax.numpy.zeros(n)
     on_jax = jax.jit(
-        jax.vmap(lambda y: compute_fluxes(y, 0.0, eos, params, mesh, zero).mass_flux)
+        jax.vmap(lambda y: compute_fluxes(y, 0.0, eos, params, mesh, zero).jgrav_heat)
     )(entropies)
     on_jax = np.asarray(on_jax)
     assert np.all(on_jax[:, [0, -1]] == 0.0)
     assert not _missing_phase(on_jax[:, 1:-1], below, above).any()
     np.testing.assert_allclose(on_jax[:, 1:-1], flux, rtol=0, atol=1e-12 * np.abs(flux).max())
+
+    if not rheology:
+        # Keep the law fixed and order both axes by the melt fractions below and above.
+        for values in (flux, on_jax[:, 1:-1]):
+            grid = values.reshape(len(G_CELLS), len(G_CELLS), n - 1)
+            for q in (grid[:, :, ::2], grid[:, :, 1::2].swapaxes(0, 1)):
+                assert np.all(np.diff(q, axis=0) >= 0)
+                assert np.all(np.diff(q, axis=1) <= 0)
 
 
 @pytest.mark.physics_invariant
@@ -128,7 +147,7 @@ def test_both_paths_take_the_extremum_of_the_law_between_the_cells(melt_viscosit
     s = _separation_solver(melt_viscosity=melt_viscosity)
     n = s._n_stag
     grid = np.linspace(0.0, 1.0, 4001)
-    law = s.state.separation_law()(np.repeat(grid[:, None], n - 1, axis=1))
+    law = _heat_law(s)(np.repeat(grid[:, None], n - 1, axis=1))
     for pair in ((1.0, 0.0), (0.95, 0.7), (0.99, 0.6)):
         x = np.where(np.arange(n) % 2 == 0, *pair)
         low, high = np.rint(4000 * np.sort(pair)).astype(int)
@@ -136,7 +155,7 @@ def test_both_paths_take_the_extremum_of_the_law_between_the_cells(melt_viscosit
         falls = x[:-1] > x[1:]
         expected = np.where(falls, between.max(axis=0), between.min(axis=0))
         assert np.all(ends[falls] < 0.9 * expected[falls])
-        found, on_jax = _mass_flux(s, x), _jax_mass_flux(s, _profile(s, x))
+        found, on_jax = _flux(s, x), _jax_flux(s, _profile(s, x))
         scale = np.abs(expected).max()
         np.testing.assert_allclose(found, expected, rtol=1e-4, atol=1e-9 * scale)
         np.testing.assert_allclose(on_jax[1:-1], expected, rtol=1e-4, atol=1e-9 * scale)
@@ -202,40 +221,71 @@ def test_the_flux_of_both_paths_scales_with_the_gravity_of_its_own_face():
     s = _separation_solver()
     n = s._n_stag
     mush = np.linspace(0.7, 0.6, n)
-    constant = _mass_flux(s, mush)
+    constant = _flux(s, mush)
     gravity = np.linspace(8.0, 12.0, n + 1)
     expected = constant * (gravity / np.ravel(s.state.phase_basic._g))[1:-1]
-    assert np.abs(constant).max() > 1e-6
+    assert np.abs(constant).max() > 1.0
 
-    on_jax = _jax_mass_flux(s, _profile(s, mush), gravity=gravity)
+    on_jax = _jax_flux(s, _profile(s, mush), gravity=gravity)
     s.state.phase_basic._g = gravity
-    np.testing.assert_allclose(_mass_flux(s, mush), expected, rtol=1e-12)
+    np.testing.assert_allclose(_flux(s, mush), expected, rtol=1e-12)
     np.testing.assert_allclose(on_jax[1:-1], expected, rtol=1e-9)
 
 
 @pytest.mark.physics_invariant
-def test_no_path_moves_mass_when_separation_is_off():
-    """On a mush whose flux is above 1e-6 kg/m^2/s with gravitational_separation = true, the
-    numpy and the JAX flux are exactly 0 at every node with false."""
+def test_no_path_moves_heat_when_separation_is_off():
+    """On a mush whose flux is above 1 W/m^2 with gravitational_separation = true, the numpy
+    and the JAX flux are exactly 0 at every node with false."""
     pytest.importorskip('jax')
     for on in (True, False):
         s = _separation_solver(gravitational_separation=on)
         mush = np.linspace(0.7, 0.6, s._n_stag)
-        for flux in (_mass_flux(s, mush), _jax_mass_flux(s, _profile(s, mush))):
-            assert flux.max() > 1e-6 if on else np.all(flux == 0.0)
+        for flux in (_flux(s, mush), _jax_flux(s, _profile(s, mush))):
+            assert flux.max() > 1.0 if on else np.all(flux == 0.0)
 
 
-def test_the_setup_refuses_a_law_with_2_peaks(monkeypatch):
-    """A law with 2 peaks stops the setup of the solver, with and without solid rheology."""
+@pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])
+def test_the_setup_refuses_a_heat_law_with_2_peaks(monkeypatch, rheology):
+    """A mass flux that falls from its peak to a flat part and then to 0 has 1 peak and passes with
+    a heat that is the same at every melt fraction. The heat of the phase change rises along the
+    flat part, which gives the heat flux a second peak and stops the setup."""
     from aragog.solver.entropy_state import EntropyState
 
-    for rheology in (False, True):
-        s = _separation_solver(rheology)
-        with monkeypatch.context() as patched:
-            law = lambda self, eta_solid=None: lambda x: np.sin(2.0 * np.pi * x) ** 2  # noqa: E731
-            patched.setattr(EntropyState, 'separation_law', law)
-            with pytest.raises(ValueError, match='more than 1 peak'):
-                s.initialize()
+    def law(self, eta_solid=None):
+        return lambda x: np.interp(x, [0.0, 0.3, 0.5, 0.7, 1.0], [0.0, 1.0, 0.6, 0.5999, 0.0])
+
+    solvers = {mode: _separation_solver(rheology, separation_heat=mode) for mode in MODES}
+    first, last = solvers['phase'].state._moving_heat_ends
+    assert np.any(last > first)
+    monkeypatch.setattr(EntropyState, 'separation_law', law)
+    solvers['interval'].initialize()
+    with pytest.raises(ValueError, match='more than 1 peak'):
+        solvers['phase'].initialize()
+
+
+@pytest.mark.physics_invariant
+def test_the_output_state_refuses_a_heat_law_with_2_peaks(monkeypatch):
+    """Where the last crystals take 1 part in 1,000 of the heat of the first melt, the heat flux
+    has 1 peak at the configured 100 Pa s of the solid, which passes the setup, and 2 at 11 Pa s,
+    although the mass flux has 1. The output state is then refused. With the heat of the tables,
+    and with the drag of the melt, it passes."""
+    limits = {'melt_fraction': 0.7, 'width': 0.05}
+    s = _separation_solver(True, limits, 100.0, phase_smoothing='cubic_hermite')
+    pressure, eta = s._P_basic_flat[1:-1], np.full(s._n_stag + 1, 11.0)
+    s._check_separation_law(eta)
+    mass_law = s.state.separation_law(eta[1:-1])
+    # A constant 1e6 J/kg converts the mass flux to W/m² without a shift of the peak.
+    check_single_peak(lambda x: 1e6 * mass_law(x), pressure)
+
+    first = s.state._moving_heat_ends[0]
+    monkeypatch.setattr(
+        'aragog.solver.entropy_solver.heat_of_moving_melt', lambda *_: (first, 1e-3 * first)
+    )
+    s._check_separation_law()
+    with pytest.raises(ValueError, match='more than 1 peak'):
+        s._check_separation_law(eta)
+    s.state.phase_basic._separation_viscosity = 'melt'
+    s._check_separation_law(eta)
 
 
 @pytest.mark.physics_invariant
@@ -244,8 +294,8 @@ def test_the_setup_refuses_a_law_with_2_peaks(monkeypatch):
 def test_the_transition_limits_give_1_peak_at_every_solid_viscosity(smoothing, buoyancy):
     """Solid rheology with the mixture drag allows a rheological transition with its centre at a
     melt fraction of at most 0.7 and a width of 0.05 to 0.2. At the corners of these limits the
-    law of the EOS tables has 1 peak at 57 solid viscosities from that of the melt to 1e40 times
-    it, to a dip of 1e-12 kg/m^2/s. A centre of 0.9 at a width of 0.05 and a width of 0.3 at a
+    heat flux law of the EOS tables has 1 peak at 57 solid viscosities from that of the melt to
+    1e40 times it, to a dip of 1e-6 W/m^2. A centre of 0.9 at a width of 0.05 and a width of 0.3 at a
     centre of 0.7 give 2 peaks."""
     s = _separation_solver(phase_smoothing=smoothing)
     phase, pressure = s.state.phase_basic, s._P_basic_flat[1:-1]
@@ -256,10 +306,10 @@ def test_the_transition_limits_give_1_peak_at_every_solid_viscosity(smoothing, b
     def refused(centre, width):
         phase._phi_rheo, phase._phi_width = centre, width
         for solid in solids:
+            law = _heat_law(s, solid)
             try:
-                check_single_peak(
-                    s.state.separation_law(solid), pressure, np.full(pressure.size, 1e9)
-                )
+                # This factor makes a dip of 1e-6 W/m² reach the 1e-3 W/m² limit.
+                check_single_peak(lambda x: 1e3 * law(x), pressure)
             except ValueError:
                 return True
         return False
@@ -370,7 +420,7 @@ def test_the_setup_refuses_a_solid_viscosity_that_is_not_positive_and_finite(bad
     with pytest.raises(ValueError, match='phase_solid.viscosity must be finite and positive'):
         _separation_solver(solid_viscosity=bad)
     s = _separation_solver()
-    assert _mass_flux(s, np.full(s._n_stag, 0.5)).max() > 1e-6
+    assert _flux(s, np.full(s._n_stag, 0.5)).max() > 1.0
 
 
 @pytest.mark.physics_invariant
@@ -379,11 +429,12 @@ def test_a_clear_cell_gives_no_crystals_where_the_melting_interval_is_narrow(
     monkeypatch, lower
 ):
     """With a melting interval of 0.8 J/kg/K everywhere, a cell 0.008 J/kg/K above its liquidus
-    is clear and gives no crystals to a half-molten or a solid cell below it, on both paths."""
+    is clear and gives no crystals to a half-molten or a solid cell below it, on both paths. The
+    heat of the whole interval keeps its sign with this solidus, that of the phase change not."""
     pytest.importorskip('jax')
     import equinox as eqx
 
-    s = _separation_solver()
+    s = _separation_solver(separation_heat='interval')
     eos, liquidus = s.entropy_eos, s.entropy_eos.liquidus_entropy
     monkeypatch.setattr(eos, 'solidus_entropy', lambda P: liquidus(P) - 0.8)
     monkeypatch.setattr(s.state, '_match_surface_gradient', lambda: None)
@@ -396,8 +447,8 @@ def test_a_clear_cell_gives_no_crystals_where_the_melting_interval_is_narrow(
     tables = entropy_eos_jax()
     solidus = eqx.tree_at(lambda curve: curve._S, tables._liquidus, tables._liquidus._S - 0.8)
     narrow = eqx.tree_at(lambda e: e._solidus, tables, solidus)
-    on_jax = _jax_mass_flux(s, entropy, eos=narrow)
-    for flux in (np.ravel(s.state._mass_flux), on_jax):
+    on_jax = _jax_flux(s, entropy, eos=narrow)
+    for flux in (s.state.jgrav_heat, on_jax):
         assert np.all(flux[1:-1][clear[1:]] == 0.0)
 
 
@@ -457,12 +508,12 @@ def test_the_jax_factory_replaces_the_peak_of_another_law(rheology, drag, stored
 
     peak = module.with_separation_peak(other, eos, params).separation_peak
     assert (peak is not None) == stored
-    searched = _jax_mass_flux(s, entropy)
-    wrong = _jax_mass_flux(s, entropy, separation_peak=other.separation_peak)
-    assert np.abs(wrong - searched).max() > 0.1 * np.abs(searched).max() > 1e-7
+    searched = _jax_flux(s, entropy)
+    wrong = _jax_flux(s, entropy, separation_peak=other.separation_peak)
+    assert np.abs(wrong - searched).max() > 0.1 * np.abs(searched).max() > 0.1
     if stored:
         with patch.object(module, 'peak_melt_fraction', side_effect=AssertionError):
-            found = _jax_mass_flux(s, entropy, separation_peak=peak)
+            found = _jax_flux(s, entropy, separation_peak=peak)
         np.testing.assert_array_equal(found, searched)
     off = module.PhaseParams.from_parameters(s.parameters, grav_sep=False)
     assert module.with_separation_peak(other, eos, off).separation_peak is None
@@ -531,7 +582,7 @@ def test_the_stored_law_has_the_peak_of_the_law(transition, width, smoothing, er
 
     @jax.jit
     def both(log10_eta):
-        law = module.separation_law(eos, params, mesh, log10_eta)
+        law = module.separation_heat_law(eos, params, mesh, log10_eta)
         peaks = jnp.stack(
             [
                 peak_melt_fraction(law, n, xp=jnp),
@@ -580,9 +631,9 @@ def test_the_flux_out_of_a_mush_stops_as_the_cell_above_clears(validation_plot):
     above = np.linspace(0.6, 1.1, 101)
     flux, at_face = np.empty((2, above.size))
     for i, x in enumerate(above):
-        flux[i] = _mass_flux(s, np.where(even, 0.8, x))[face]
+        flux[i] = _flux(s, np.where(even, 0.8, x))[face]
         at_face[i] = np.ravel(s.state.phase_basic.melt_fraction())[1:-1][face]
-    law, weight = s.state.separation_law(), _spider_get_smoothing
+    law, weight = _heat_law(s), _spider_get_smoothing
     old = law(np.broadcast_to(at_face[:, None], (above.size, s._n_stag - 1)))[:, face]
     old = old * weight(0.8) / weight(at_face)
     equal = int(np.argmin(np.abs(above - 0.8)))
@@ -601,7 +652,7 @@ def test_the_flux_out_of_a_mush_stops_as_the_cell_above_clears(validation_plot):
         ax.plot(above, flux, color='C0', label='separation flux')
         ax.plot(above, old, ':', color='C1', label='flux at the\nface state')
         ax.set_xlabel('melt position $g$ of the cell above')
-        ax.set_ylabel('mass flux [kg m$^{-2}$ s$^{-1}$]')
+        ax.set_ylabel('heat flux [W m$^{-2}$]')
         opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
         fig.tight_layout()
         assert_legend_clear(fig)

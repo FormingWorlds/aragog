@@ -176,7 +176,7 @@ for name, out in runs.items():
 
 ```text
 constant  91.5 % melt, 3290 K at the top
-mgsio3    88.5 % melt, 3591 K at the top
+mgsio3    88.5 % melt, 3590 K at the top
 ```
 
 Both columns have lost the same heat, but the second one is hotter and holds less melt. Its run also takes longer, because the cells freeze one after another ([what it costs](../Explanations/melt_viscosity.md#what-it-costs)).
@@ -199,10 +199,10 @@ for i in range(0, 20, 2):
 ```text
               100 Pa s          law
  P [GPa]   melt   visc.    melt   visc.
-     139     86   1e+02     53   9e+01
-     125     86   1e+02     54   3e+01
-     112     86   1e+02     54   2e+01
-      98     86   1e+02     55   7e+00
+     139     86   1e+02     53   6e+01
+     125     86   1e+02     54   2e+01
+     112     86   1e+02     55   1e+01
+      98     86   1e+02     56   5e+00
       84     87   1e+02    100   1e-02
       70     87   1e+02    100   1e-02
       56     89   1e+02    100   9e-03
@@ -217,7 +217,7 @@ for i in range(0, 20, 2):
 The plot shows all 20 cells, with the base of the mantle at the bottom.
 
 - **With 100 Pa s** 17 of the 20 cells hold crystals. The crystals sink through the stiff melt so slowly that they stay close to where they form, and most of the column is a mush.
-- **With the law** the melt is about 10,000 times thinner. Crystals sink fast and collect at the base. There they form a mush of 8 cells below a magma ocean of clear melt. The lowest 7 cells hold 53 to 55 % melt: with more crystals the mush gets stiffer, and the crystals settle slowly.
+- **With the law** the melt is about 10,000 times thinner. Crystals sink fast and collect at the base. There they form a mush of 8 cells below a magma ocean of clear melt. The lowest 7 cells hold 53 to 56 % melt: with more crystals the mush gets stiffer, and the crystals settle slowly.
 
 The top of the second column is about 300 K hotter. The heat that both columns lost is the same, because the configuration fixes the heat flux at the surface. In the second column more of this heat is the latent heat of the crystals at the base, so the melt above cools less. In a planet the heat flux follows the temperature of the surface, so there the viscosity also changes how fast the mantle loses its heat.
 

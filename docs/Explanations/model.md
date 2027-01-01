@@ -108,10 +108,10 @@ $$
 with $g > 0$. A melt denser than the solid does not drain, because the porosity $\zeta$ is then about 0 ([Two-phase flow](two_phase_flow.md)). $\eta_\mathrm{drag}$ is the viscosity that `separation_viscosity` selects (Pa s): that of the melt, $\eta_m$, for `"melt"`, or that of the mixture, $\eta$, for `"mixture"`. $F(\zeta)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,\phi^2(1-\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
 
 $$
-F_\mathrm{grav} = j_\mathrm{grav}\,L(P),
+F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion. At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
+with $L_\mathrm{m}$ (J kg$^{-1}$) the heat that turns crystals into melt, from the EOS tables at the pressure of the face ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
 
 ### Chemical mixing of melt fraction
 
@@ -223,7 +223,7 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 - Local thermal equilibrium between solid and melt (single entropy field).
 - Time-invariant pressure and gravity profiles (set at construction; not co-evolved).
 - Parameterised convection via mixing-length eddy diffusion of entropy, not explicit momentum equations.
-- Mixed-phase physics through a [melt fraction](phase_transitions.md#melt-fraction) $\phi(P, S)$ clipped to $[0, 1]$ and the EOS-derived latent heat $L(P)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER (with the default `tanh` phase smoothing); the [chemical-mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) uses the gradient of a separate, smoothly clipped melt fraction of the cells.
+- Mixed-phase physics through a [melt fraction](phase_transitions.md#melt-fraction) $\phi(P, S)$ clipped to $[0, 1]$ from the equation of state. Mixing uses the heat of the whole interval $L(P)$. By default separation uses only the heat of the phase change $L_\mathrm{m}(P,\phi)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER (with the default `tanh` phase smoothing); the [chemical-mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) uses the gradient of a separate, smoothly clipped melt fraction of the cells.
 
 ## Symbols and units
 
@@ -246,7 +246,8 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 | $H$ | W/kg | Specific internal heating |
 | $\phi$ | -- | Melt mass fraction |
 | $S_\mathrm{sol}(P)$, $S_\mathrm{liq}(P)$ | J/kg/K | Solidus and liquidus entropies |
-| $L(P)$ | J/kg | Pressure-dependent latent heat of fusion |
+| $L(P)$ | J/kg | Heat that melts 1 kg from the solidus to the liquidus |
+| $L_\mathrm{m}(P, \phi)$ | J/kg | Heat of the phase change, which 1 kg of moving melt carries |
 | $\Delta S_\mathrm{fus}$ | J/kg/K | Entropy of fusion, $S_\mathrm{liq} - S_\mathrm{sol}$ |
 | $T_\mathrm{fus}$ | K | Fusion temperature, $L/\Delta S_\mathrm{fus}$ |
 | $\kappa_h$, $\kappa_c$ | m²/s | Thermal and chemical eddy diffusivities |
