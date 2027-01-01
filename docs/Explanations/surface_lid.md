@@ -255,7 +255,7 @@ The *open part* is the fraction of the surface without a lid. A *call* is one `s
 
 $$F_\mathrm{net} = F_\mathrm{atm} + F' (T_s - T_\mathrm{ref}).$$
 
-**What reaches the surface.** The lid covers the fraction $w$ of the surface. This *cover* is the weight of the lid. The lid conducts $G_l (T_b - T_s)$ per lid area. $T_b$ is the temperature of the lid base and $G_l = k f_s'(0) / \delta$ the conductance of the lid. The open melt conducts $G (T_m - T_s)$ per open area through a thin surface layer, the *skin*, of conductance $G$. The melt temperature is $T_m = \max(T_\mathrm{node}, T_b)$, with $T_\mathrm{node}$ the top basic node. The surface stores no heat, so
+**What reaches the surface.** The lid covers the fraction $w$ of the surface. This *cover* is the weight of the lid. The lid conducts $G_l (T_b - T_s)$ per lid area. $T_b$ is the temperature of the lid base and $G_l$ the [conductance of the lid](#limits-of-the-open-part). The open melt conducts $G (T_m - T_s)$ per open area through a thin surface layer, the *skin*, of conductance $G$. The melt temperature is $T_m = \max(T_\mathrm{node}, T_b)$, with $T_\mathrm{node}$ the top basic node. The surface stores no heat, so
 
 $$F_\mathrm{atm} + F' (T_s - T_\mathrm{ref}) = w\, G_l (T_b - T_s) + (1 - w)\, G\, (T_m - T_s).$$
 
@@ -270,11 +270,6 @@ $$G_\mathrm{eff}(w) = \frac{G F'}{F' + w G_l + (1 - w) G}.$$
 ### Two stable covers for one melt
 
 The cover depends on $T_s$, because a colder surface allows a thicker steady lid. More cover lets less heat through, which cools the surface further. The same melt can therefore have 2 stable covers, one nearly open and one nearly closed. Within a call the solver follows one of the 2 as the melt changes. Where that cover ends, at a *fold*, the solver changes to the other. The thickness and the heat of the lid stay the same at this change. The log gives the time (yr), the cover before and the cover after.
-
-The solver detects a fold from a change of sign in the stability margin.
-If one step spans the whole interval of negative margin, the solver can miss the fold.
-When only one stable cover remains at the end of the step, the solver finds that cover but records no event.
-If 2 stable covers appear again, the solver can follow the old branch.
 
 At the start of a call each possible cover has its own surface temperature and lid profile. The solver compares them by these tests, in this order:
 
@@ -309,7 +304,23 @@ In a top cell of 89 km, a lid of 4 m whose surface is 200 K colder than its base
 
 ### Limits of the open part
 
-- $f_s'(0)$ in $G_l$ is at least 0.1, and $G_l$ is at most $G$.
+The solver detects a fold from a change of sign in the stability margin.
+If one step spans the whole interval of negative margin, the solver can miss the fold.
+When only one stable cover remains at the end of the step, the solver finds that cover but records no event.
+If 2 stable covers appear again, the solver can follow the old branch.
+
+**Inward heat at the base.** For a positive temperature drop $\Delta T = T_b - T_s$, the surface loses $G_l \Delta T$ per unit lid area.
+The conductance is $G_l = \min(G, k \max(f_s'(0), 0.1)/d)$, where $d = \max(\delta, 10^{-5}\,\mathrm{m})$.
+The profile uses a drop of at least 1 K.
+The upward flux at the base in W/m² is
+
+$$q_b = G_l \Delta T - \frac{k}{d}\max(\Delta T, 1\,\mathrm{K})\,[f_s'(0)-f_s'(1)].$$
+
+For $\Delta T \geq 1\,\mathrm{K}$, heat flows inwards if $k [f_s'(0)-f_s'(1)]/d > G_l$.
+Below 1 K, the inward flux is at most $k\,(1\,\mathrm{K})\max(f_s'(0)-f_s'(1),0)/d$.
+
+**Atmosphere settings.**
+
 - The 4 open-part settings are set together or not at all. [Configuration](../How-to/configuration.md#boundary_conditions) gives their names, their ranges, what is refused and which of them the solver does not use.
 - With none set, the open part carries $1 - w$ times the flux value. With $F' = 0$ the planet loses $F_\mathrm{atm}$ through the whole call.
 - The line is exact at $T_\mathrm{ref}$ only. Where the lid closes within a call, the surface can cool by hundreds of K, and the line then gives too small a loss. The setting `open_surface_range` limits this error. It takes the largest cooling and the largest warming of the surface, relative to $T_\mathrm{ref}$. With `[0.0125, 0.006]` the call ends early where the surface is 1.25 % colder or 0.6 % warmer than $T_\mathrm{ref}$, also at a fold. At a fold the surface can jump past the limit. The solver looks for the limit at the end of each of its steps, so a surface that passes the limit and returns within 1 step does not end the call. The solution then has the end time in `t[-1]`, and `lid_surface_stop` is true. The next call needs a new atmosphere solve at the new surface. At a large age such a call can be so short that the rounding of the age counts: at 10⁹ yr the computer keeps the age in steps of 1.2 × 10⁻⁷ yr. The heat loss of the call then differs from the change of the state by the loss of up to about 40 of these steps, as scans of lids of 0.5 to 6.5 m at ages from 10⁸ to 4.5 × 10⁹ yr show. This is up to about 15 % for a call of 8 × 10⁻⁵ yr and 2.5 % from 1,000 steps on, and never more than about 1.4 × 10²⁰ J. A TOML file gives the setting as an array, a `.cfg` file as a pair in parentheses. A call whose surface starts at or beyond a limit, or reaches it without a step in time, stops with `LidRangeError`. The solver then holds the state from before the call, which can run without the setting; its heat loss is that of the line outside the range.
@@ -377,9 +388,9 @@ The settings of the lid, with their defaults and the values the solver refuses, 
 - With `lid_mush_base`: a new solver starts its phantom lid only over a top cell at or above $S_\mathrm{sol} + 1$ J/kg/K, because a new lid does not grow over a solid cell. A run that starts solid needs its crust from `set_initial_lid`, or must run without `lid_mush_base`. A set or carried lid starts over any top cell.
 - With `lid_mush_base` each accepted state must close its energy: the heat that the cells and the lid gain equals the boundary and source powers within 10⁻⁶ of the largest of them (at least 1 W), or within the round-off of the heat flows inside the column, 16 machine epsilons times their sum. Otherwise the call raises an error.
 - The top cell must keep a volume below the lid at its growth stop. On a sphere with cells of a thousand kilometres 0.8 of the width can hold the whole volume of the top cell, and the setup then refuses the lid.
-- The default mush base gives a lid over solid rock a weight of 1. The supply law uses $F_c$ to set the weight even over solid rock. A surface temperature held above the lid base gives the lid no heat. A prescribed flux and a flux cap keep their value even within 1 K of the base.
-- With [a shared surface](#the-open-part-within-a-call), the heat flux at the lid base can point downwards while heat leaves the surface. The skin limits the surface flux of a thin lid, but the profile can still cool faster than the surface loses heat. In 4 column calculations, the inward heat per unit surface area reached 233 J/m² over about 17 s after closure, less than $5\times10^{-9}$ of the heat lost through the lid in the call. A coupled calculation recorded only the endpoints of a call with 1,223 steps, so it cannot establish the sign between those endpoints.
-- For a positive temperature drop below 1 K, the profile uses 1 K even when the surface flux uses the smaller drop. The inward flux per unit lid area is then at most $k\,(1\,\mathrm{K})\max(f_s'(0)-f_s'(1),0)/\delta$ in W/m².
+- The default mush base gives a lid over solid rock a weight of 1. The supply law uses $F_c$ to set the weight even over solid rock. With a held temperature and no open part, a surface hotter than the base supplies no heat to the lid. A prescribed flux and a flux cap keep their value even within 1 K of the base.
+- With [a shared surface](#the-open-part-within-a-call), heat can enter the mantle through the base of a thin lid while the surface loses heat. The skin limits the surface flux, but the profile can cool faster than the surface loses heat.
+- In each of 4 column calculations, heat flowed inwards for about 17 s after closure. The largest inward heat per unit surface area was 233 J/m². In each of these calls, the inward heat was less than $5\times10^{-9}$ of the heat lost through the lid. A coupled calculation saved only the endpoints of a call with 1,223 steps. The sign between them is unknown.
 - The lid counts as solid rock in `Phi_global`, `Phi_global_vol` and the melt-step limit of a call. The rest of the top cell counts with its own melt fraction.
 - The lid stops growing at 0.8 of the top-cell width (one log line per run). The integrator can leave a crust slightly above this stop; the step check accepts up to 10⁻³ above it and records the largest excess of each call as `lid_cap_excess` on the solution.
 - The crust stops thinning at `lid_delta_lo`: the melt-back rate falls linearly from its full value at 2 `lid_delta_lo` to 0 at `lid_delta_lo`. Below the stop the same line turns the rate of a melting lid back towards `lid_delta_lo`, to the opposite of the full rate at zero thickness. This branch is numerical: the exact solution never passes the stop. It only pulls back a state that the integrator left below the stop, so a series of solver steps cannot carry the lid further down. Below the stop the step check accepts the solver precision, $\sqrt{N}\,(\mathrm{atol} + \mathrm{rtol}\,\delta_\mathrm{lo})$ with $N$ the number of solver states and the tolerances of the call: the weighted error test of a step lets one state carry that local error.

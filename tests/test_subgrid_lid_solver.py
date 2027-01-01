@@ -1850,7 +1850,7 @@ def _top_at(eos, dS, end=1.0, heating=None):
 
 @pytest.mark.parametrize('fault', ['_set_lid_open_reference', '_compute_step_energy_integrals'])
 def test_failed_solve_keeps_the_open_part_flux(eos, monkeypatch, fault):
-    """The accepted surface flux needs the reference temperature of the accepted call."""
+    """A failed solve restores both the initial melt temperature and the accepted flux."""
     from tests.test_lid_open_flux_instep import _open_solver
 
     solver = _open_solver(eos, G=10.0)
