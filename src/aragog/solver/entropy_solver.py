@@ -4517,7 +4517,7 @@ class EntropySolver:
                 f'Lid growth stops with melt at {time_yr:.6e} yr, thickness {ev.delta:.6g} m, '
                 f'melt fraction {melt:.6g}',
             )
-        elif r.stop < 1.0 and at_stop and ev.growth_drive > 0.0:
+        elif r.w > 0.0 and r.stop < 1.0 and at_stop and ev.growth_drive > 0.0:
             self._warn_once(
                 'lid_growth_stop',
                 f'sub-grid lid: the growth stop holds the lid near {cap:.6g} m '
