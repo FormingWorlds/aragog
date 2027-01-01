@@ -4,7 +4,7 @@ How does Aragog give CVODE the derivatives of the rates that it integrates?
 JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
 A forward pass is the derivative of all rates along 1 direction, and a reverse pass is the derivative of 1 number by all state variables.
 Where each rate depends only on a few cells, 3 to 5 forward passes give the whole matrix.
-With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes, and a [sub-grid lid](#the-sub-grid-lid) with this law needs 2 more forward passes.
+With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes, and a [sub-grid lid](#the-sub-grid-lid) with this law needs 2 more forward passes on more than 3 cells.
 These forms need a mesh of at least 3 cells, and 1 more forward pass checks the matrix.
 A stratified core and [some other options](#when-the-matrix-is-dense) need the dense matrix.
 
@@ -98,8 +98,8 @@ In this form the law first reduces the mantle to 7 numbers, and each face then u
 
 | Number | Unit | Meaning |
 |---|---|---|
-| `theta` | 1 | Temperature drop from the convecting interior to the surface in units of `dT_rh` |
 | `dT_rh` | K | Temperature drop that changes the viscosity by a factor $e$ |
+| `theta` | 1 | Logarithm of the viscosity contrast: the temperature drop from the convecting interior to the surface over the drop for a factor $e$, blended from the values at 2 depths |
 | `T_lid_iso` | K | Temperature that marks the base of the lid |
 | `w_active` | 1 | Weight of the convection, from 0 (none) to 1 (active) |
 | `tau_d_lid` | Pa | Driving stress on the lid |
@@ -126,19 +126,20 @@ Their number does not grow with the number of cells.
 With [`subgrid_lid = true`](surface_lid.md) the state has 2 more variables: the thickness $\delta$ and the heat $E_\mathrm{lid}$ of the crust at the surface.
 With the lid stress law, in `core_module` and with `lid_base_mode = "rheological"`, a few passes still give the matrix, because the lid adds only 3 kinds of links:
 
-- **The lid and the top of the mantle.** The rates of the top cell, of $\delta$ and of $E_\mathrm{lid}$ depend on the 3 top cells and on the 2 lid variables. The rate of the cell below the top one also depends on $\delta$, which sets the length of the first link of a solid crust. The 2 lid variables share groups with cells that these rates do not read, so they need no extra pass.
+- **The lid and the top of the mantle.** The rates of the top cell, of $\delta$ and of $E_\mathrm{lid}$ can depend on the 3 top cells and on the 2 lid variables. The rate of the cell below the top one can also depend on $\delta$, which sets the length of the first link of a solid crust. The 2 lid variables share groups with cells that these rates do not read, so they need no extra pass.
 - **The 7 numbers.** They stay the same numbers. The lid rates can depend on them through the flux at the lower face of the top cell.
-- **The crust.** Heat flows by conduction through the lid and the [solid cells below it](surface_lid.md#where-the-crust-takes-its-heat-from). A face carries this flux with a weight between 0 and 1: the product of the solid fractions of all cells above the face. Each weight therefore depends on every cell above its face.
+- **The crust.** Heat flows by conduction through the lid and the [solid cells below it](surface_lid.md#where-the-crust-takes-its-heat-from). A face carries this flux with a weight between 0 and 1. The weight of a cell is 1 at the solidus and falls to 0 at 0.5 J/(kg K) above it, and the weight of a face is the product over all cells above the face.
 
-Write the weights as $c(y)$. The matrix is then
+The weight of the top interior face depends only on the top cell, so it stays in the first term. Write all other weights as $c(y)$. The matrix is then
 
 $$
 J = \left.\frac{\partial f}{\partial y}\right|_{z,c} + \frac{\partial f}{\partial z}\,\frac{\mathrm{d} z}{\mathrm{d} y} + \frac{\partial f}{\partial c}\,\frac{\mathrm{d} c}{\mathrm{d} y}
 $$
 
-A weight changes only the flux through its own face, and so only the 2 cells beside it.
+Each of these weights changes only the flux through its own face, and so only the rates of the 2 cells beside it.
 Every second face can therefore share a pass, and 2 forward passes give the effect of all weights.
-Their derivative $\mathrm{d} c / \mathrm{d} y$ needs no evaluation of the fluxes.
+A mesh of 3 cells has no such weight and needs no pass for them.
+The derivative $\mathrm{d} c / \mathrm{d} y$ needs no evaluation of the fluxes, only 1 cheap forward pass of the weights for each state variable.
 
 The third term acts only where a cell of the crust is partly solid, in the last 0.5 J/(kg K) above the solidus.
 This is a short time in the life of each cell, but without the term the check below would select the dense matrix there for the rest of the call.
@@ -163,14 +164,18 @@ Over $4000$ years, an entry as large as the floor changes the product of the tim
 - **A difference above the limit**, if it is a finite number, gives the dense matrix in this call and in all later calls of the same pair of functions. Aragog logs 1 warning with the row number.
 - **A state, time or difference that is not finite** gives the dense matrix in this call only, without a warning.
 
-Round-off alone can exceed the limit where the tables give 1 temperature for a range of entropies.
+Round-off alone can exceed the limit where the terms of a lid rate almost cancel, and where the tables give 1 temperature for a range of entropies.
 In the test tables, the melt at $10^5$ Pa has such ranges above about 10,700 J/(kg K), or 4450 K.
 Below them, the difference stayed under $10^{-12}$ of the row for mantles of uniform entropy.
 A false alarm costs only time, because the dense matrix is also correct.
 
+CVODE accepts a step only from the rates themselves, so an error that passes the check changes the speed of a solve and hardly its result.
+In a solve of 600 yr with a closed lid 445 m thick on 320 levels (the run is not in the repository), an error of $3 \times 10^{-6}$ of the row maximum in every entry changed no temperature by more than $3 \times 10^{-11}$ K and the surface flux of 6.4 W/m² by less than $10^{-13}$ W/m².
+An error 100 times larger changed them by up to $3.1 \times 10^{-7}$ K and $3.7 \times 10^{-7}$ W/m², and the solve needed 2.4 times as many evaluations of the rates.
+
 One direction cannot detect every missing term: contributions can cancel or fall below the limit.
-An example is the partly covered surface: the heat of the lid then depends on the cell below the top one, through the temperature of the node under the open surface.
-This entry can be less than $3 \times 10^{-6}$ of its row, so the check does not see its loss, and only the comparison with the limit $10^{-9}$ in `tests/test_cvode_jax_lid_matrix.py` guards it.
+An example is the partly covered surface: the thickness and the heat of the lid then depend on the cell below the top one, through the temperature of the node under the open surface.
+These 2 entries can be less than $3 \times 10^{-6}$ of their rows, so the check does not see their loss, and only the comparison with the limit $10^{-9}$ in `tests/test_cvode_jax_lid_matrix.py` guards them.
 Add each new dependence to `_local_support` in `aragog.solver.cvode_jax`, or to `LID_SHARED` in `aragog.rheology_lid` if it is a new number of the lid stress law (and to `_held_lid` in `aragog.jax.phase` if the lid mask uses it). Test it against the dense matrix.
 
 ### When the matrix is dense
@@ -187,8 +192,8 @@ JAX compiles the reverse program only when a call needs it.
 **Where this is checked.** The [numerical tests](../Validation/numerics.md#the-jacobian-of-the-mantle-rates) compare both methods on the same entropy profiles.
 The [case with the lid stress law](../Validation/numerics.md#the-jacobian-with-the-lid-stress-law) compares the grouped matrix of this law with a forward derivative (`jax.jacfwd`) of the same rates.
 Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate, and a test in `tests/test_cvode_jax_lid_stress.py` does so with the lid stress law and leaves out each of the 7 numbers in turn.
-The dense matrix and the warning must then follow.
-The [case with a sub-grid lid](../Validation/numerics.md#the-jacobian-with-a-sub-grid-lid) compares the matrix in 9 states of the lid, and a test in `tests/test_cvode_jax_lid_matrix.py` leaves out each kind of entry in turn.
+Where the difference exceeds the limit of the check, the dense matrix and the warning must follow.
+The [case with a sub-grid lid](../Validation/numerics.md#the-jacobian-with-a-sub-grid-lid) compares the matrix in 9 states of the lid, and a test in `tests/test_cvode_jax_lid_matrix.py` leaves out each kind of entry in turn, also the 2 entries that the check in every call does not see.
 
 ## When the factory itself is the problem
 

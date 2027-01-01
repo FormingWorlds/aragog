@@ -72,7 +72,7 @@ The first 3 cases below need a mesh of at least 3 cells, and 1 more forward pass
 
 - **No sub-grid lid, no stratified core and no lid stress law.** [3 to 5 forward passes](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix.
 - **The lid stress law** in `core_module` with `lid_base_mode = "rheological"`, without a sub-grid lid or a stratified core. [14 forward and 7 reverse passes](jax_jacobian_factory.md#the-lid-stress-law) give the matrix.
-- **A sub-grid lid with this law**, without a stratified core. [16 forward and 7 reverse passes](jax_jacobian_factory.md#the-sub-grid-lid) give the matrix.
+- **A sub-grid lid with this law**, without a stratified core. [16 forward and 7 reverse passes](jax_jacobian_factory.md#the-sub-grid-lid) give the matrix, or 14 and 7 on a mesh of 3 cells.
 - **All other cases with a JAX factory**, also a mesh of fewer than 3 cells. JAX uses 1 reverse pass for each rate: $N$ passes for $N$ state variables.
 
 ## How the factory plumbing works

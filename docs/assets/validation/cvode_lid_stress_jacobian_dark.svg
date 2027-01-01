@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative; command: pytest tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "linear"], "categories": [null, null], "lines": [[8, -10.0, -10.0, -10.0, 5.551115123125783e-16, 0.0, 7.0, 3.5, 1.4999999999999998], [8, -10.0, 6.133122687278473e-14, -4.150650394152285, 2.3406933478847582, 0.0, 7.0, 3.5, 1.4999999999999998], [2, -9.0, -9.0, -9.0, 0.0, 0.0, 1.0, 0.5, 0.5]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative; command: pytest tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "linear"], "categories": [null, null], "lines": [[8, -10.0, -10.0, -10.0, 5.551115123125783e-16, 0.0, 7.0, 3.5, 1.4999999999999998], [8, -10.0, 6.133122687278473e-14, -4.147204768755174, 2.339216651285996, 0.0, 7.0, 3.5, 1.4999999999999998], [2, -9.0, -9.0, -9.0, 0.0, 0.0, 1.0, 0.5, 0.5]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1242,7 +1242,7 @@ z
     <g clip-path="url(#p9b633878c3)">
      <use xlink:href="#m8d70624ca9" x="125.727689" y="263.074538" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#m8d70624ca9" x="125.727689" y="228.261676" style="fill-opacity: 0; stroke: #f2f5f7"/>
-     <use xlink:href="#m8d70624ca9" x="420.793663" y="193.448814" style="fill-opacity: 0; stroke: #f2f5f7"/>
+     <use xlink:href="#m8d70624ca9" x="421.787913" y="193.448814" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#m8d70624ca9" x="154.406567" y="158.635951" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#m8d70624ca9" x="433.073601" y="123.823089" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#m8d70624ca9" x="461.106504" y="89.010226" style="fill-opacity: 0; stroke: #f2f5f7"/>

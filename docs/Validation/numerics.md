@@ -101,7 +101,7 @@ They have almost no effect in `molten` and `front`, whose interior has the visco
 The [grouped matrix](../Explanations/jax_jacobian_factory.md#the-sub-grid-lid) must hold each link between this crust and the mantle.
 Some links act only in rare states, for example where the lid covers a part of the surface, so a normal run does not test them.
 
-**What it tests.** The test compares the grouped matrix with a reference matrix in 9 states of the lid, 1 for each branch of its equations, on 10 cells with the `core_module` core boundary and the lid stress law:
+**What it tests.** The test compares the grouped matrix with a reference matrix in 9 states of the lid, which reach the different branches of its equations, on 10 cells with the `core_module` core boundary and the lid stress law:
 
 - `open`: a thin lid over hot melt, and the lid covers almost none of the surface.
 - `partial cover`: the lid covers about half of the surface.
@@ -115,7 +115,8 @@ Some links act only in rare states, for example where the lid covers a part of t
 
 Three of the states use a mesh with a cell of 250 m at the core and of 1 km at the surface.
 
-**How we know the right answer.** Forward differentiation of the same rates by 1 state at a time gives each column of the matrix without groups and without the weights of the crust.
+**How we know the right answer.** Forward differentiation of the same rates by 1 state at a time gives each column of the matrix.
+It needs no groups and no separate term for the weights of the crust, whose dependence on the state is part of these rates.
 Both calculations share the same physical laws.
 A second test checks that each state is in the branch of its name.
 
@@ -127,19 +128,20 @@ A wrong grouped matrix would slow the Newton iteration, or make the run fall bac
 
 **How to read the plot.** Each row of the plot represents one state of the lid.
 Filled symbols show the grouped matrix.
-Hollow symbols show the matrix without the weights of the crust, which link a face to all cells above it.
+Hollow symbols show the matrix without the derivatives of the crust weights, which link a face to all cells above it.
 For each row of the matrix, the test divides the largest error by the largest absolute reference entry of that row.
 The horizontal axis is the largest of these ratios over all rows, without a unit.
 An error below $10^{-10}$ is drawn at $10^{-10}$.
 All filled symbols must lie on or to the left of the dashed line, the limit of $10^{-9}$.
-The hollow symbol of `partly solid crust` must lie far to the right of the line, because only this state has partly solid cells in its crust.
+The hollow symbol of `partly solid crust` must lie above $10^{-3}$, because only this state has partly solid cells in its crust.
 
 ??? info "Test details"
     - Reference: the full forward derivative of the nondimensional rates, computed with `jax.jacfwd`.
     - Tolerance: $10^{-9}$ of the largest absolute reference entry in each row. A zero row must match exactly.
     - Test id: `tests/test_cvode_jax_lid_matrix.py::test_lid_matrix_against_the_full_derivative`.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_matrix.py -m reference_pinned --validation-plots`.
-    - Other tests in this file compare the matrix without the supply law and the contact limit, for random states of the top 4 cells and the lid, and with each kind of entry left out.
+    - Other tests in this file compare the matrix without the supply law of the lid base, over partly solid top cells and without the mush base, for random states of the top 4 cells and the lid, and with each kind of entry left out.
+    - Known limit: with a partial cover, 2 entries of the lid rates are below the limit of the [check in every call](../Explanations/jax_jacobian_factory.md#the-check-in-every-call). Only this comparison guards them.
 
 ## Local entropy limits
 
