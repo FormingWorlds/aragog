@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 
+import numpy as np
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
 from aragog.config.phases import MixedPhaseConfig
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+from aragog.eos.mush import local_buoyancy
 from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -79,10 +81,7 @@ def test_local_requires_latent_heat(option):
 @pytest.mark.usefixtures('phase_params_type')
 def test_volume_identity_excludes_a_wrong_density_contrast():
     """Reject the wrong contrast in both density orders and isolate the bad JAX cell."""
-    import numpy as np
-
     jnp = pytest.importorskip('jax.numpy')
-    from aragog.eos.mush import local_buoyancy
 
     for solid, liquid in ((4000.0, 3000.0), (3000.0, 4000.0)):
         rho = 48000 / 13
@@ -133,10 +132,7 @@ def test_mixed_config_assignment(name, value):
 @pytest.mark.parametrize('span', [0.0, -1.0, 10.0, float('inf'), float('nan')])
 def test_local_melting_interval(span):
     """Reject collapsed intervals and a heat capacity below the floor in either density order."""
-    import numpy as np
-
     jnp = pytest.importorskip('jax.numpy')
-    from aragog.eos.mush import local_buoyancy
 
     rho = 24000 / 7
     for solid, liquid in ((4000.0, 3000.0), (3000.0, 4000.0)):
@@ -187,11 +183,8 @@ def test_read_mush_buoyancy(tmp_path, name):
     ],
 )
 def test_local_property_floors(ds, dt):
-    """A zero density contrast satisfies the volume identity even at a floor."""
-    import numpy as np
-
+    """Reject sub-limit intervals even when equal densities give a zero derivative."""
     jnp = pytest.importorskip('jax.numpy')
-    from aragog.eos.mush import local_buoyancy
 
     args = (0.0, 2000.0, 3500.0, 3500.0, 3500.0, ds, dt)
     weights = np.array([0.0, 1e-14, 0.5, 1.0])
@@ -215,10 +208,7 @@ def test_local_property_floors(ds, dt):
 )
 def test_local_density_floor(rho, solid, liquid):
     """Reject the raw densities if the evaluator would use a different specific volume."""
-    import numpy as np
-
     jnp = pytest.importorskip('jax.numpy')
-    from aragog.eos.mush import local_buoyancy
 
     alpha = (solid - liquid) / (500 * max(rho, 1.0))
     args = (alpha, 2000.0, rho, solid, liquid, 1000.0, 500.0)
@@ -235,12 +225,23 @@ def test_local_density_floor(rho, solid, liquid):
 @pytest.mark.usefixtures('phase_params_type')
 def test_local_lower_bounds():
     """Accept the exact interval limits and the minimum heat capacity for flow."""
-    import numpy as np
-
     jnp = pytest.importorskip('jax.numpy')
-    from aragog.eos.mush import local_buoyancy
 
     for xp in (np, jnp):
-        alpha, cp = local_buoyancy(0.0, 100.0, 3500.0, 3500.0, 3500.0, 1e-10, 1e-10, xp=xp)
+        alpha, cp = local_buoyancy(0.0, 100.0, 1.0, 1.0, 1.0, 1e-10, 1e-10, xp=xp)
         assert float(alpha) == 0
         assert float(cp) == pytest.approx(100.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.usefixtures('phase_params_type')
+def test_zero_weight_excludes_nonfinite_mixture():
+    """A pure phase has finite blend terms even when the unused mixture overflows."""
+    jnp = pytest.importorskip('jax.numpy')
+    for xp in (np, jnp):
+        with np.errstate(all='raise'):
+            alpha, cp = local_buoyancy(
+                np.inf, np.inf, 1.0, 1.0, 1.0, 100.0, 1.0, weight=0.0, xp=xp
+            )
+        assert float(alpha) == 0.0
+        assert float(cp) == 100.0

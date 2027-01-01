@@ -324,6 +324,7 @@ def test_local_mantle_step():
         ('basic', 'density', 'melt', np.inf),
         ('staggered', 'density', 'solid', np.nan),
         ('basic', 'temperature', 'melt', 0.0),
+        ('basic', 'temperature', 'melt', 'narrow'),
         ('staggered', 'temperature', 'solid', np.nan),
         ('basic', 'entropy', 'melt', 0.0),
         ('staggered', 'temperature', 'melt', 'low_cp'),
@@ -340,12 +341,21 @@ def test_local_mesh_limits(monkeypatch, nodes, field, phase, value, reset):
     params = _build_mushy_parameters(solver_method='bdf', n_nodes=13)
     p = getattr(Mesh(params), nodes + '_pressure').ravel()[3]
     lookup = type(eos)._lookup_at_phase_boundary
+    if value == 'narrow':
+        ts = lookup(eos, 'temperature', np.array([p]), 'solid')[0]
+        value = ts + 1e-11
+        assert 0.0 < value - ts < 1e-10
     if value == 'low_cp':
         # The heat capacity at the solidus is 50 J/kg/K, but the mean exceeds 100.
         ts = lookup(eos, 'temperature', np.array([p]), 'solid')[0]
         ds = eos.liquidus_entropy(p) - eos.solidus_entropy(p)
         assert ds > 100.0
         value = ts + ts * ds / 50.0
+        field_name = 'solidus flow Cp'
+    else:
+        field_name = {'density': phase + ' density', 'entropy': 'dS', 'temperature': 'dT'}[
+            field
+        ]
 
     if field == 'entropy':
         liquidus = type(eos).liquidus_entropy
@@ -376,7 +386,7 @@ def test_local_mesh_limits(monkeypatch, nodes, field, phase, value, reset):
     mean.initialize()
     assert p in getattr(mean.evaluator.mesh, nodes + '_pressure')
     params.phase_mixed.mush_buoyancy = 'local'
-    message = rf'mush_buoyancy.*{nodes}.*node 3.*P='
+    message = rf'mush_buoyancy.*local.*{nodes}.*node 3.*P=.*{field_name}='
     if not reset:
         with pytest.raises(ValueError, match=message):
             EntropySolver(params, entropy_eos=eos).initialize()
@@ -389,3 +399,67 @@ def test_local_mesh_limits(monkeypatch, nodes, field, phase, value, reset):
     params.mesh.number_of_nodes = 13
     with pytest.raises(ValueError, match=message):
         local.reset()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('replace_table', [False, True])
+def test_refused_mesh_keeps_old_pressures_and_tables(monkeypatch, replace_table):
+    """Reject the new structure, stop integration and accept a valid retry."""
+    from aragog.mesh import Mesh
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters, _pick_mushy_S
+
+    eos = entropy_eos_copy()
+    params = _build_mushy_parameters(solver_method='bdf', n_nodes=12, end_time=2.0)
+    params.phase_mixed.mush_buoyancy = 'local'
+    solver = EntropySolver(params, entropy_eos=eos)
+    solver.initialize()
+    mesh, state = solver.evaluator.mesh, solver.state
+    faces, centres = solver._P_basic_flat.copy(), solver._P_stag_flat.copy()
+    params.mesh.inner_radius += 4000.0
+    candidate = Mesh(params).staggered_pressure.ravel()
+    bad = candidate[3]
+    assert bad not in faces and bad not in centres
+    tables = entropy_eos_copy() if replace_table else eos
+    solver.entropy_eos = tables
+    lookup = type(eos)._lookup_at_phase_boundary
+
+    def missing_density(self, name, pressure, side):
+        """Set the melt density at one new cell pressure to zero."""
+        data = lookup(self, name, pressure, side)
+        if self is tables and (name, side) == ('density', 'melt'):
+            return np.where(pressure == bad, 0.0, data)
+        return data
+
+    with monkeypatch.context() as change:
+        change.setattr(type(eos), '_lookup_at_phase_boundary', missing_density)
+        assert tables._lookup_at_phase_boundary('density', candidate, 'melt')[3] == 0.0
+        with pytest.raises(ValueError, match='staggered node 3 at P=.*melt density'):
+            solver.reset()
+        assert solver.evaluator.mesh is mesh and solver.state is state
+        np.testing.assert_array_equal(solver._P_basic_flat, faces)
+        np.testing.assert_array_equal(solver._P_stag_flat, centres)
+        np.testing.assert_array_equal(state.phase_staggered.pressure.ravel(), centres)
+        assert solver.entropy_eos is state.phase_staggered._eos is eos
+        solver.set_initial_entropy(_pick_mushy_S(eos))
+        with pytest.raises(RuntimeError, match='reset'):
+            solver.solve()
+
+    solver.entropy_eos = tables
+    solver.reset()
+    np.testing.assert_array_equal(solver._P_stag_flat, candidate)
+    assert solver.state.phase_staggered._eos is tables
+    solver.set_initial_entropy(_pick_mushy_S(tables))
+    solver.solve()
+    assert solver._solution.success and solver._solution.t[-1] > 0.0
+
+
+def test_local_mesh_requires_phase_tables():
+    """Report a missing table before the first local pressure lookup."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_phi_step_cap_armed_smoke import _build_mushy_parameters
+
+    params = _build_mushy_parameters(solver_method='bdf')
+    params.phase_mixed.mush_buoyancy = 'local'
+    with pytest.raises(ValueError, match='mush_buoyancy.*local.*table'):
+        EntropySolver(params).initialize()
