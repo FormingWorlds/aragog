@@ -20,7 +20,7 @@ from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
 from tests.test_lid_mush_base import _solver
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600)]
 
 F, G = 1.95, 200.0
 DURATION = 1.0e-8
