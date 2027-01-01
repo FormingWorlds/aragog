@@ -462,7 +462,11 @@ def test_the_jax_factory_applies_the_bc5_refusals_only_to_type_5():
         build_jax_rhs_and_jacobian(
             eos_jax=None,
             phase_params=SimpleNamespace(
-                conduction=0.0, eddy_diff_thermal=-1e3, grav_sep=0.0, rheology=off
+                conduction=0.0,
+                eddy_diff_thermal=-1e3,
+                grav_sep=0.0,
+                rheology=off,
+                separation_heat='phase',
             ),
             mesh_arrays=mesh,
             boundary_params=SimpleNamespace(outer_bc_type=4),
