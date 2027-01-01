@@ -253,7 +253,7 @@ def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, *lid_shift):
     parameters, the EOS and the core_module budget (None in the other modes). With
     ``lid_shift`` (core_module, lid stress law) the rates take the numbers of ``LID_SHARED`` and
     the crust weights of the sub-grid lid, without the one of the top interior face, as held
-    values plus these 2 shifts. The result is then the rates and the numbers, not held."""
+    values plus these 2 shifts. The second result is then the vector of the numbers, not held."""
     from aragog.jax import solver as js
 
     rhs = {

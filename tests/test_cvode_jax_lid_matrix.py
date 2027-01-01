@@ -186,7 +186,7 @@ def _matrix(jac, x, t=0.0):
 
 def _weights(s, y):
     """The weights of the crust at the faces 2 to n - 1 of the n cells of a state."""
-    return sl.crust_weights(y[: s._n_stag] - np.asarray(s.jax_lid_params().S_sol_cells))
+    return sl.crust_weights(y[: s._n_stag] - s.jax_lid_params().S_sol_cells)
 
 
 @pytest.mark.physics_invariant
@@ -208,7 +208,8 @@ def test_each_regime_reaches_its_branch_of_the_lid():
                 patch.setattr(s, '_lid_supply', s._lid_supply._replace(retention=0.0))
                 by_melt = _state(name)[0]._lid_last.rates.ddelta
             growth = lid[name].rates.ddelta
-            assert growth > 0 and (growth == by_melt) == (name == 'growth by melt')
+            assert growth > 0 and lid[name].rates.stop > 0
+            assert by_melt == (growth if name == 'growth by melt' else 0.0)
         if name in ('partly solid crust', 'handed over'):
             weights = _weights(s, y)
             assert weights[-1] == 1 and np.count_nonzero((weights > 0) & (weights < 1)) == 3
@@ -323,31 +324,37 @@ def test_lid_matrix_against_the_full_derivative(validation_plot):
     assert_figure_legend_below(figure())
 
 
+# Below this largest entry of a row the limit is absolute: TOL * SMALL, times the 1.3e6 reference
+# times in 4000 years, is less than 2e-7 of the 1 on the diagonal of the Newton matrix.
+SMALL = 1e-4
+
+
 @settings(max_examples=40, deadline=None, derandomize=True)
 @given(
     name=st.sampled_from(['growth by melt', 'partial cover', 'open']),
-    top=st.lists(st.floats(-3.0, 900.0), min_size=4, max_size=4),
+    top=st.lists(st.floats(-3.0, 2500.0), min_size=4, max_size=4),
     thickness=st.floats(0.01, 900.0),
     T_lid=st.floats(300.0, 1430.0),
 )
 @example('growth by melt', [-1.0, 0.1, 0.4, 0.25], 30.0, 900.0)
-@example('partial cover', [5.0, 5.0, 5.0, 5.0], 1.0, 1388.0)
-@example('partial cover', [400.0, 400.0, 400.0, 400.0], 1.0, 1400.0)
-def test_any_lid_passes_the_check(name, top, thickness, T_lid):
-    """Any entropies above the solidus [J/kg/K] in the 4 top cells, any thickness [m] and any
-    surface temperature [K] of the stored heat keep the grouped form and give the full matrix. A
-    small offset per cell avoids the kinks at equal entropies and at the solidus. Under a
-    partial cover the terms of the lid rates can cancel: the round-off of a row reached 6e-8 in 120
-    random states, so the limit there is 1e-6, still below the one of the check in every call."""
+@example('partial cover', [5.0] * 4, 23.046618186979128, 1395.3648856773689)
+@example('partial cover', [0.0, 0.0, 0.0, 1.0], 4.0, 1430.0)
+def test_any_lid_gives_the_full_matrix(name, top, thickness, T_lid):
+    """Under the atmosphere of a regime, any entropies above the solidus [J/kg/K] in the 4 top
+    cells, any thickness [m] and any surface temperature [K] of the stored heat give the full
+    matrix. A small offset per cell avoids the kinks at equal entropies and at the solidus. Under
+    a steep profile the flux at the lid base is the difference of 2 almost equal terms, and a lid
+    row can hold only their round-off: only then can the check of the run take the dense form."""
     f, (s, y) = _factory(name), _state(name)
     solidus, scales = np.asarray(s.jax_lid_params().S_sol_cells), s._build_nondim_scales()
     y[N - 4 : N] = solidus[N - 4 :] + np.array(top) + 1e-3 * np.sqrt(np.arange(1, 5))
     y[DELTA:] = thickness, thickness * s._lid_hv.profile_heat(0.0, T_lid, s._lid_T_sol)
     x = (y - scales.state_offset) / scales.state_scale
-    _matrix(f.jac, x)
-    assert f.info['programs'] == ['jac']
-    limit = 1e-6 if name == 'partial cover' else TOL
-    assert (_row_error(f.info['jac'], f.full(x)) <= limit).all()
+    J, reference = _matrix(f.jac, x), f.full(x)
+    scale = np.maximum(np.abs(reference).max(axis=1), SMALL)
+    for matrix in (f.info['jac'], J):
+        assert (np.abs(matrix - reference).max(axis=1) <= TOL * scale).all()
+    assert f.info['programs'] == ['jac'] or scale[DELTA:].min() == SMALL
 
 
 # Per fault the regime, the entry (row, column) that the grouped matrix loses, and whether the

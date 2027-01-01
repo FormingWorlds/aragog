@@ -113,7 +113,7 @@ It runs 9 states of the lid that reach the different branches of its equations:
 - `melt back`: the melt below makes the lid thinner.
 - `thickness limit`: the lid is nearly as thick as the limit of 0.8 of the top cell allows.
 - `partly solid crust`: the cells below the lid freeze, and 3 of them are partly solid.
-- `handed over`: a lid of thickness 0, which no longer grows, over the cells of `partly solid crust`.
+- `handed over`: a lid of thickness 0, which no longer grows. The 4 top cells and their crust weights are those of `partly solid crust`.
 
 Three of the states use a mesh with a cell of 250 m at the core and of 1 km at the surface.
 
@@ -132,8 +132,8 @@ A wrong grouped matrix would slow the Newton iteration, or make the run fall bac
 Filled symbols show the grouped matrix, and hollow symbols omit the crust-weight derivatives (which link each face to all cells above it).
 The dimensionless horizontal axis shows the maximum over all rows of each row's largest error divided by its largest absolute reference entry.
 Errors below $10^{-10}$ are drawn at $10^{-10}$; the test asserts that all filled symbols lie on or left of the dashed $10^{-9}$ line.
-The test also asserts that the hollow symbol of `partly solid crust` lies above $10^{-3}$, because only in this state does a lid lie on partly solid cells.
-After the handover the same cells carry no crust, so the hollow symbol of `handed over` must also lie on or left of the dashed line.
+The test also asserts that the hollow symbol of `partly solid crust` lies above $10^{-3}$, because only there a lid lies on cells that are within 0.5 J/(kg K) of the solidus.
+After the handover the same weights act on no flux, so the hollow symbol of `handed over` must also lie on or left of the dashed line.
 The other hollow symbols are context.
 
 **Known limit.** With a partial cover, 2 entries of the lid rates fall below the limit of the [check in every call](../Explanations/jax_jacobian_factory.md#the-check-in-every-call).
@@ -144,7 +144,7 @@ Only this comparison guards them.
     - Tolerance: $10^{-9}$ of the largest absolute reference entry in each row. A zero row must match exactly.
     - Test id: `tests/test_cvode_jax_lid_matrix.py::test_lid_matrix_against_the_full_derivative`.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_matrix.py -m reference_pinned --validation-plots`.
-    - Other tests in this file check the matrix without the lid-base supply law (including partly solid top cells and no mush base). They also check random states of the top 4 cells and the lid, meshes of 3 and 4 cells, and the derivative of the growth rate against a central difference. One test removes entries of the lid rates and the crust weights, 1 at a time.
+    - Other tests in this file check the matrix without the lid-base supply law (including partly solid top cells and no mush base). They also check random states of the top 4 cells and the lid, meshes of 3 and 4 cells, and the derivative of the growth rate against a central difference. One test removes entries of the matrix 1 at a time, and the whole term of the crust weights.
 
 ## Local entropy limits
 

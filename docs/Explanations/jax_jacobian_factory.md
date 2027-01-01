@@ -130,7 +130,7 @@ With the lid stress law in `core_module` and `lid_base_mode = "rheological"`, a 
 The lid adds only 3 kinds of links:
 
 - **The lid and the top of the mantle.** The rates of the top cell, $\delta$ and $E_\mathrm{lid}$ can depend on the 3 top cells and the 2 lid variables. The rate of the second cell from the top can also depend on $\delta$, which sets the first link of a solid crust. The 2 lid variables use groups with no cell that these rates read, so they need no extra pass.
-- **The 7 numbers.** They stay the same numbers. The lid rates can depend on them through the flux at the lower face of the top cell, and directly through `T_lid_iso` without the mush base.
+- **The same 7 numbers.** The lid rates can depend on them through the flux at the lower face of the top cell, and directly through `T_lid_iso` without the mush base.
 - **The crust.** Heat conducts through the lid and the [solid cells below it](surface_lid.md#where-the-crust-takes-its-heat-from). Each face carries this flux with a weight between 0 and 1. A cell weight is 1 at the solidus and falls to 0 at 0.5 J/(kg K) above it. The face weight is the product over all cells above the face.
 
 ### The crust-weight term
@@ -145,11 +145,12 @@ $$
 
 Each weight in $c(y)$ changes only the flux through its own face, and so only the rates of the 2 cells beside it.
 Every second face can therefore share a pass, and 2 forward passes give the effect of all weights.
-A mesh of 3 cells has no such weight and needs no pass for them (a sub-grid lid on this mesh needs `lid_handover_cells` below its default of 3).
+On a mesh of 3 cells the only weight is that of the top interior face, so no pass is needed (a sub-grid lid on this mesh needs `lid_handover_cells` below its default of 3).
 The derivative $\mathrm{d} c / \mathrm{d} y$ needs no flux evaluation, only 1 cheap forward pass of the weights for each state variable.
 
 The third term acts only where a crust cell is partly solid, from the solidus to 0.5 J/(kg K) above it.
-This phase is brief for each cell, but without the term the check below would select the dense matrix for the rest of the call.
+This phase is brief for each cell.
+Without the term, the check below takes the dense matrix for the rest of the call in the state `partly solid crust` of the tests.
 
 ### The check in every call
 
@@ -174,7 +175,8 @@ Over $4000$ years, an entry as large as the floor changes the product of the tim
 ### False alarms and what the check can miss
 
 Round-off alone can exceed the limit where the terms of a lid rate almost cancel.
-It can also exceed the limit where the EOS tables give 1 temperature over a range of entropies.
+An example is a hot lid whose temperature falls only near its surface: the heat flux at its base is then the difference of 2 almost equal terms.
+Round-off can also exceed the limit where the EOS tables give 1 temperature over a range of entropies.
 In the test tables, the melt at $10^5$ Pa has such ranges above about 10,700 J/(kg K), or 4450 K.
 Below them, uniform-entropy mantles stayed under $10^{-12}$ of the row.
 A false alarm costs only time, because the dense matrix is also correct.
@@ -187,16 +189,18 @@ Add new local links to `_local_support` in `aragog.solver.cvode_jax`.
 Add new lid stress numbers to `LID_SHARED` in `aragog.rheology_lid`, and to `_held_lid` in `aragog.jax.phase` if the lid mask uses them.
 Test every new dependence against the dense matrix.
 
-The equation that the Newton iteration solves holds only the rates.
+### How an error in the matrix changes a solve
+
+The equation that the Newton iteration solves holds the new state, earlier states and the rates, but not the matrix.
 An error in the matrix changes how fast the iteration converges, and how close to the solution it stops.
 A run of 600 yr on 320 levels, in which a closed lid grew from 406 m to 445 m, measured this for errors with random signs that were added after the check (the run is not in the repository).
 At the end, the surface flux was 6.4 W/m².
-The table gives the largest change at this time when every entry has an error of the given fraction of its row maximum:
+The table gives the largest change at this time, and the evaluations of the rates in the whole run, when every entry has an error of the given fraction of its row maximum:
 
-| Error | Mantle temperature (K) | Ground temperature (K) | Surface flux (W/m²) | Evaluations of the rates |
+| Error | Change of the mantle temperature (K) | Change of the ground temperature (K) | Change of the surface flux (W/m²) | Evaluations of the rates |
 |---|---|---|---|---|
 | 0 | 0 | 0 | 0 | 309 |
-| $3 \times 10^{-6}$ | $3 \times 10^{-11}$ | $4 \times 10^{-13}$ | $2 \times 10^{-14}$ | 386 |
+| $3 \times 10^{-6}$ | $3 \times 10^{-11}$ | $3 \times 10^{-13}$ | $2 \times 10^{-14}$ | 386 |
 | $3 \times 10^{-4}$ | $3 \times 10^{-7}$ | $8 \times 10^{-6}$ | $4 \times 10^{-7}$ | 741 |
 
 This run does not cover a larger error that the check misses because its contributions cancel.
@@ -218,7 +222,7 @@ Tests in `tests/test_cvode_jax_local.py` add a distant-cell link to one rate.
 A test in `tests/test_cvode_jax_lid_stress.py` does the same with the lid stress law and omits each of the 7 numbers in turn.
 Above the check limit, the dense matrix and warning must follow.
 The [sub-grid lid case](../Validation/numerics.md#the-jacobian-with-a-sub-grid-lid) compares the matrix in 9 lid states.
-A test in `tests/test_cvode_jax_lid_matrix.py` omits entries of the lid rates and the crust weights, 1 at a time, including the 2 entries that the check does not see.
+A test in `tests/test_cvode_jax_lid_matrix.py` omits entries of the matrix 1 at a time, including the 2 that the check does not see, and then the whole term of the crust weights.
 
 ## When the factory itself is the problem
 
