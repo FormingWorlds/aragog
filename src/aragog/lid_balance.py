@@ -385,22 +385,25 @@ def _closing_loss(ev):
 
     A lid at rest below open melt is colder than its base by half the least drop on average. The
     warmest profile of a closed lid is colder by ``1 - LID_MEAN_RATIO_MAX`` of its drop, which
-    limits the drop to 50 K and the loss at the base temperature to 50 K (G + F') for a constant
-    heat capacity. A table whose heat capacity rises right below the solidus allows a larger drop.
+    limits the drop to 50 K and the loss at the base temperature to 50 K (G_l + F') for a constant
+    heat capacity. G_l = min(G, f_s'(0) k / d) is the conductance of a lid of thickness d with
+    this profile, as ``held_surface`` applies it: its flux divided by its drop. A table whose heat
+    capacity rises right below the solidus allows a larger drop.
     """
-    if ev.surf.clipped <= 0 or ev.surface.side < 0:
+    if ev.surf.clipped <= 0 or ev.surface.side < 0 or not ev.surface.drop > 0.0:
         return ''
     law = ev.law
     loss = law.flux + law.slope * law.offset
     drop = 0.5 * LID_DT_MIN / (1.0 - LID_MEAN_RATIO_MAX)
-    largest = drop * (law.skin + law.slope)
+    conductance = ev.surface.lid / ev.surface.drop
+    largest = drop * (conductance + law.slope)
     if not loss > largest:
         return ''
     return (
         f'. The surface would lose {loss:.5g} W/m² at the base temperature. Where the cover '
         f'jumps to closed, the largest loss is about {largest:.5g} W/m² for constant heat '
-        f'capacity ({drop:.3g} K times the sum of the skin {law.skin:.5g} and the slope '
-        f'{law.slope:.5g} W/m²/K)'
+        f'capacity ({drop:.3g} K times the sum of the lid conductance {conductance:.5g} and the '
+        f'slope {law.slope:.5g} W/m²/K)'
     )
 
 
