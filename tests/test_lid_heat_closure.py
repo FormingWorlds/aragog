@@ -384,6 +384,49 @@ def test_error_names_the_loss_that_closes_the_surface_too_fast(slope, limit):
     assert 'at the base temperature' not in error(60.0, rest, side=-1)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'depth, slope, passes, refused, limit, conductance',
+    [
+        (2.0, 0.0, 6300.0, (6500.0, 12000.0), '6366.2', '127.32'),
+        (2.0, 10.0, 6800.0, (6900.0, 12000.0), '6866.2', '127.32'),
+        (5.0, 0.0, 2500.0, (2600.0, 12000.0), '2546.5', '50.93'),
+    ],
+)
+def test_error_of_a_thick_lid_names_the_limit_of_its_conductance(
+    depth, slope, passes, refused, limit, conductance
+):
+    """The warmest profile has a top slope of 63.66, so a lid thicker than 1.27 m conducts less
+    than the skin of 200 W/m²/K. The error names the loss and the limit that the check applies,
+    50 K (63.66 k/d + F'), not the 10,000 W/m² of a thin lid."""
+    from aragog.lid_balance import LidFluxError, check_heat
+
+    heat = depth * HV.profile_heat(0.0, BASE - sl.LID_DT_MIN, BASE)
+
+    def closed(loss):
+        """Evaluation of a lid at rest that closes under this loss at the base temperature."""
+        law = SurfaceLaw(loss, slope, 200.0, 0.0, 0.0, 0.0, 1.0, 400.0)
+        surf, out = held_surface(law, depth, heat, BASE, K, HV, 1)
+        return SimpleNamespace(delta=depth, E=heat, T_b=BASE, surf=surf, surface=out, law=law)
+
+    assert check_heat(closed(passes), HV) == 0.0
+    for loss in refused:
+        with pytest.raises(LidFluxError, match='misses the stored heat') as caught:
+            check_heat(closed(loss), HV)
+        assert f'would lose {loss:.5g} W/m² at the base temperature' in str(caught.value)
+        assert f'the largest loss is about {limit} W/m²' in str(caught.value)
+        parts = f'lid conductance {conductance} and the slope {slope:.5g} W/m²/K'
+        assert parts in str(caught.value)
+    still = closed(0.0)  # no loss, so no drop: a lid warmer than its base gets no such sentence
+    assert still.surface.drop == 0.0
+    still.E *= -1.0
+    still.surf = replace(still.surf, clipped=1)
+    refusal = pytest.raises(LidFluxError, match='misses the stored heat')
+    with np.errstate(all='raise'), refusal as caught:
+        check_heat(still, HV)
+    assert 'at the base temperature' not in str(caught.value)
+
+
 @needs_eos
 def test_solver_hands_the_line_of_its_atmosphere_to_the_check():
     """The error for a refused lid of the solver names its surface temperature, the loss of its own
