@@ -30,7 +30,7 @@ from aragog.solver import cvode_jax as cj  # noqa: E402
 from aragog.solver.entropy_solver import EntropySolver  # noqa: E402
 from tests.conftest import entropy_eos_copy, needs_cvode, needs_eos  # noqa: E402
 from tests.test_cvode_jax_lid_stress import _error_figure  # noqa: E402
-from tests.test_cvode_jax_local import _row_error  # noqa: E402
+from tests.test_cvode_jax_local import ROUGH_TOL, _row_error  # noqa: E402
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, _build  # noqa: E402
 from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS  # noqa: E402
 from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical  # noqa: E402
@@ -145,14 +145,16 @@ class Factory(NamedTuple):
 
 
 def _observed_form(run, local, dense, size, info):
-    """``_jacobian_form`` that keeps the kind of each program in ``info['programs']`` and its last
-    matrix in ``info[kind]``."""
+    """``_jacobian_form`` that keeps the kind of each program in ``info['programs']``, its last
+    matrix in ``info[kind]`` and the rows that the check of the run refused in ``info['refused']``."""
     info['programs'] = []
 
     def observe(kind, *call):
         out = run(kind, *call)
         info['programs'].append(kind)
         info[kind] = np.asarray(out[0] if kind == 'jac' else out)
+        if kind == 'jac':
+            info['refused'] = np.flatnonzero(~(np.asarray(out[1]) <= np.asarray(out[2])))
         return out
 
     return JACOBIAN_FORM(observe, local, dense, size, info)
@@ -339,22 +341,28 @@ SMALL = 1e-4
 @example('growth by melt', [-1.0, 0.1, 0.4, 0.25], 30.0, 900.0)
 @example('partial cover', [5.0] * 4, 23.046618186979128, 1395.3648856773689)
 @example('partial cover', [0.0, 0.0, 0.0, 1.0], 4.0, 1430.0)
+@example('partial cover', [1639.0, 1743.0, 1402.0, 3.7], 2.66, 1430.0)
 def test_any_lid_gives_the_full_matrix(name, top, thickness, T_lid):
-    """Under the atmosphere of a regime, any entropies above the solidus [J/kg/K] in the 4 top
-    cells, any thickness [m] and any surface temperature [K] of the stored heat give the full
-    matrix. A small offset per cell avoids the kinks at equal entropies and at the solidus. Under
-    a steep profile the flux at the lid base is the difference of 2 almost equal terms, and a lid
-    row can hold only their round-off: only then can the check of the run take the dense form."""
+    """Under the atmosphere of a regime, entropies from 3 below to 2500 J/kg/K above the solidus
+    in the 4 top cells, a thickness of 0.01 to 900 m and the heat of a surface at 300 to 1430 K
+    give the full matrix. A small offset per cell avoids the kinks at equal entropies and at the
+    solidus. Under a steep profile the flux at the lid base is the difference of 2 almost equal
+    terms, and a lid row can hold only their round-off. The check of the run may refuse only such
+    a row. The dense form, by reverse differentiation, then has a round-off of its own."""
     f, (s, y) = _factory(name), _state(name)
     solidus, scales = np.asarray(s.jax_lid_params().S_sol_cells), s._build_nondim_scales()
     y[N - 4 : N] = solidus[N - 4 :] + np.array(top) + 1e-3 * np.sqrt(np.arange(1, 5))
     y[DELTA:] = thickness, thickness * s._lid_hv.profile_heat(0.0, T_lid, s._lid_T_sol)
     x = (y - scales.state_offset) / scales.state_scale
     J, reference = _matrix(f.jac, x), f.full(x)
+    assert np.isfinite(reference).all()
     scale = np.maximum(np.abs(reference).max(axis=1), SMALL)
-    for matrix in (f.info['jac'], J):
-        assert (np.abs(matrix - reference).max(axis=1) <= TOL * scale).all()
-    assert f.info['programs'] == ['jac'] or scale[DELTA:].min() == SMALL
+    np.testing.assert_array_equal(J, f.info[f.info['programs'][-1]])
+    for matrix, tol in ((f.info['jac'], TOL), (J, ROUGH_TOL)):
+        assert (np.abs(matrix - reference).max(axis=1) <= tol * scale).all()
+    refused = f.info['refused']
+    assert f.info['programs'] == ['jac', 'dense_jac'][: 1 + (refused.size > 0)]
+    assert (refused >= DELTA).all() and (scale[refused] == SMALL).all()
 
 
 # Per fault the regime, the entry (row, column) that the grouped matrix loses, and whether the

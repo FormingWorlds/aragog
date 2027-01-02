@@ -150,7 +150,7 @@ The derivative $\mathrm{d} c / \mathrm{d} y$ needs no flux evaluation, only 1 ch
 
 The third term acts only where a crust cell is partly solid, from the solidus to 0.5 J/(kg K) above it.
 This phase is brief for each cell.
-Without the term, the check below takes the dense matrix for the rest of the call in the state `partly solid crust` of the tests.
+Without the term, the check below refuses the grouped matrix in the state `partly solid crust` of the tests.
 
 ### The check in every call
 
