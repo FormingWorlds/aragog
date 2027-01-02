@@ -195,11 +195,11 @@ The 10-node lid lies within 3 % of the reference at every time: 1.3 % above it a
 
 In these times the surface flux stays within 7.6 % of the reference on 20 nodes, largest at 100 years, and within 9.7 % on 10 nodes, largest near 1600 years, while the lid still grows inside the top cell. The summed heat stays within 2.7 % and 2.9 %. At 24,000 years it is 1.0 % low on 20 nodes and 0.3 % high on 10 nodes. The lid reaches its growth stop of 1055 m between 3780 and 4350 years on 20 nodes, and that of 2226 m between 12,100 and 13,900 years on 10 nodes. After that the crust is in the cells below, and the flux stays within 3.1 % and 6.7 %.
 
-**The same step in a live run.** The runs above are stored, because they take hours. A second test runs the solver itself on 20 nodes with the test tables, from a shell with 2 % melt, without convection and under a sky of 500 K, to 20,000 years. The lid reaches its growth stop near 5900 years. The flux follows the column within 6.7 % and the summed heat within 1.6 % at 25 times from 300 years on.
+**The same step in a live run.** The runs above are stored, because they take hours. A second test runs the solver itself on 20 nodes with the test tables, from a shell with 2 % melt, with convection and under a sky of 500 K, to 20,000 years. The lid reaches its growth stop near 5900 years. At 25 times from 300 years on, the flux differs from that of the column by at most 6.7 % and the summed heat by at most 1.6 %.
 
 **Known limits.** The first times on 10 nodes are outside the comparison, because such thick cells cool too slowly there. At 100 years the crust is 2 m thick, and the flux is 7.6 % low on 20 nodes and 10.5 % low on 10 nodes, past the limit of 10 %. The summed heat keeps this start: on 10 nodes it is 8.4 % low at 115 years, 3.3 % low at 535 years and 3.1 % low at 615 years, and inside 3 % after that. The time to reach a given crust grows with the mass of the cells, so the start times hold for the cells of this shell, 4079 kg/m³.
 
-The stop of the growth belongs to a cell and not to the crust. On 10 nodes the lid gets thinner once before it grows on to its stop: from 1372 to 1099 m near 7000 years in the stored run, the dip of panel (a), and from 1825 to 1655 m near 14,000 years in the live run. In that time the rest of the thick top cell takes up a little heat from the cell below it. In the live run on 10 nodes, which no test holds, the surface flux stays within 9.2 % of the column, and the summed heat is 4.4 % low at 300 years and within 1 % after 3500 years.
+The stop of the growth belongs to a cell and not to the crust. On 10 nodes the lid gets thinner once before it grows on to its stop: from 1372 to 1099 m near 7000 years in the stored run, the dip of panel (a), and from about 1825 to 1655 m at the samples near 12,000 and 14,000 years in a separate run with the 2 % melt start and the 500 K sky of the live test above. In that time the rest of the thick top cell takes up a little heat from the cell below it. No test checks this separate run on 10 nodes. Its rows are not stored in the repository. In that run the surface flux stays within 9.2 % of the column, and the summed heat is 4.4 % low at 300 years and within 1 % after 3500 years.
 
 **Why it matters.** The crust sets the heat loss of a planet from the time its surface freezes. A flux that depends on where the front lies in a cell gives a cooling history that depends on the mesh.
 
@@ -524,7 +524,13 @@ A second test runs the full solver on the test tables. It moves the top node fro
 
 ## Where the lid is not validated
 
-**Why this section exists.** The cases above compare the lid with a fine mesh for a solid shell with a fixed lid base, for a shell freezing from the mush without the solid rheology, and for a molten shell with the solid rheology and `lid_mush_base`. For a molten shell without the solid rheology they compare only the hand-over and the coarse mesh after it. These configurations have no comparison with a fine mesh:
+**Why this section exists.** The cases above compare the lid with a fine mesh for a solid shell with a fixed lid base, for a shell freezing from the mush without the solid rheology, and for a molten shell with the solid rheology and `lid_mush_base`. For a molten shell without the solid rheology they compare only the hand-over and the coarse mesh after it.
+
+There is no fine mesh comparison of the complete supply law (`lid_base_supply = true`). [Freezing without rising melt](#freezing-without-rising-melt) sets the melt supply to zero. [Growth after closure](#growth-after-the-lid-closes) takes the fluxes from the same column whose growth it checks.
+
+On the extended PALEOS table at 55.7 MPa, melt is denser than the crystals. No melt rises to the solid lid at that pressure. Cases on this part of the table cannot test the heat supplied by rising melt.
+
+The following configurations also lack a comparison with a fine mesh.
 
 - a molten shell with the solid rheology on and without `lid_mush_base`, described below;
 - the `'lid'` closure in any start: [the mesh and floor study](#the-lid-base-at-the-melt-temperature-mesh-and-floor) measures only its sensitivity;
@@ -616,9 +622,8 @@ Rising melt transfers heat to colder rock. All crystals stay on the lid.
 From the first state with full cover, the test integrates the front speed with the trapezoidal rule.
 It reads the recorded fluxes and enthalpies, so it checks the growth law alone.
 
-**How we know the right answer.** The reference comes from a separate integration of the column with a convective flux based on the full temperature drop.
-The [viscous limit](../Explanations/surface_lid.md#heat-and-melt-supplied-to-the-crust) has little effect in this interval.
-This is a numerical comparison. It cannot establish how well the law describes a planet.
+**How we know the right answer.** A separate integration with CVODE gives the reference thickness. It uses the same growth law and calculates convection from the full temperature drop. The [viscous limit](../Explanations/surface_lid.md#heat-and-melt-supplied-to-the-crust) has little effect in this interval.
+The test asks whether a second integration of the same growth law with the recorded fluxes reproduces the reference thickness. It gives no independent check of the heat supplied to the lid or of how well the law describes a planet.
 
 **Why it matters.** A change in the early heat supply can shift the time at which the surface cools.
 
@@ -633,6 +638,8 @@ This comparison cannot distinguish the two convection laws. The separate test `t
 
 ??? info "Test details"
     - Reference: the stored column in `tests/validation/data/lid_supply_column.npz`.
+    - The source inputs for the column are [Aragog](https://github.com/FormingWorlds/aragog/tree/591ddfd29a5cee3a4383ec16127834ebac46c6cd) and [PROTEUS](https://github.com/FormingWorlds/PROTEUS/tree/b055ba49c9583a673029f0ed7ee1fc4e42a69d01) with additional code for the lid supply law and a thermal contact limit on melt transfer. The linked versions alone do not reproduce the calculation. The complete solver and the initial state are not stored in the repository.
+    - The material table is `PALEOS-2phase:MgSiO3` with equilibrium melting. The column uses melt drag, reconstructs the melt fraction in each cell and retains all new crystals. The thermal diffusivity floor is 10 m$^2$ s$^{-1}$. The chemical mixing flux is off.
     - Tolerance: 1% in thickness from 1 to 100 yr.
     - Test id: `tests/test_lid_supply.py::test_growth_after_closure`
     - Command: `pytest tests/test_lid_supply.py::test_growth_after_closure --validation-plots`
