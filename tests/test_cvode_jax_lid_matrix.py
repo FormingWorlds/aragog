@@ -167,11 +167,11 @@ def _derivative(s):
     return jax.jit(jax.jacfwd(lambda x, data: cj._eval_core(MODE, False, 0.0, x, data, consts)))
 
 
-def _factory(name, supply=True, s=None):
+def _factory(name, supply=True, s=None, *, form=None):
     """The factory of PROTEUS at the state of a regime, with the records of ``_observed_form``."""
     s, y = _state(name, supply, s)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(cj, '_jacobian_form', _observed_form)
+        patch.setattr(cj, '_jacobian_form', form or _observed_form)
         rhs, jac, info = _factory_rhs(s, s.jax_lid_params())
     scales = s._build_nondim_scales()
     derivative, data = _derivative(s), rhs.program_args[0]
@@ -331,6 +331,64 @@ def test_lid_matrix_against_the_full_derivative(validation_plot):
 SMALL = 1e-4
 
 
+def _check_rows(matrix, reference, tol=ROUGH_TOL):
+    """Check each row against its forward derivative and return the row scales."""
+    scale = np.maximum(np.abs(reference).max(axis=1), SMALL)
+    assert (np.abs(matrix - reference).max(axis=1) <= tol * scale).all()
+    return scale
+
+
+def test_finite_lid_states_require_finite_diagnostics():
+    """Neither a NaN discrepancy nor an infinite limit is a finite refusal of a lid row."""
+    size = N + 4
+    matrix = np.eye(size)
+
+    def run(kind, *_):
+        """Supply the diagnostic arrays of the grouped program."""
+        return (matrix, miss, limit) if kind == 'jac' else matrix
+
+    for bad_miss, bad_limit in ((np.nan, 1.0), (0.0, np.inf)):
+        miss, limit = np.zeros(size), np.ones(size)
+        miss[DELTA], limit[DELTA] = bad_miss, bad_limit
+        info = {'local_jac': True}
+        choose = _observed_form(run, None, None, size, info)
+        with pytest.raises(AssertionError, match='Nonfinite lid diagnostic'):
+            choose(0.0, np.ones(size))
+        assert info['programs'] == ['jac'] and info['local_jac']
+
+
+@pytest.mark.physics_invariant
+def test_dense_matrix_after_a_finite_lid_refusal():
+    """A refusal in the thickness row must preserve the derivative of the deepest cell.
+    Compare reverse and forward differentiation at a prescribed state with a growing lid.
+    """
+
+    def force_refusal(run, *args):
+        """Exceed the limit in the thickness row without changing either matrix."""
+
+        def forced(kind, *call):
+            """Change only the finite discrepancy for the lid thickness."""
+            out = run(kind, *call)
+            if kind == 'dense_jac':
+                return out
+            matrix, miss, limit = map(np.asarray, out)
+            miss = miss.copy()
+            miss[DELTA] = limit[DELTA] + 1.0
+            return matrix, miss, limit
+
+        return _observed_form(forced, *args)
+
+    f = _factory('growth by melt', form=force_refusal)
+    J, reference = _matrix(f.jac, f.x), f.full(f.x)
+    assert f.info['programs'] == ['jac', 'dense_jac'] and not f.info['local_jac']
+    assert list(f.info['refused']) == [DELTA]
+    scale = _check_rows(J, reference)[0]
+    assert scale > SMALL
+    J[0, 0] += 5e-8 * scale
+    with pytest.raises(AssertionError):
+        _check_rows(J, reference)
+
+
 @settings(max_examples=40, deadline=None, derandomize=True)
 @given(
     name=st.sampled_from(['growth by melt', 'partial cover', 'open']),
@@ -356,10 +414,9 @@ def test_any_lid_gives_the_full_matrix(name, top, thickness, T_lid):
     x = (y - scales.state_offset) / scales.state_scale
     J, reference = _matrix(f.jac, x), f.full(x)
     assert np.isfinite(reference).all()
-    scale = np.maximum(np.abs(reference).max(axis=1), SMALL)
     np.testing.assert_array_equal(J, f.info[f.info['programs'][-1]])
-    for matrix, tol in ((f.info['jac'], TOL), (J, ROUGH_TOL)):
-        assert (np.abs(matrix - reference).max(axis=1) <= tol * scale).all()
+    scale = _check_rows(f.info['jac'], reference, TOL)
+    _check_rows(J, reference)
     refused = f.info['refused']
     assert f.info['programs'] == ['jac', 'dense_jac'][: 1 + (refused.size > 0)]
     assert (refused >= DELTA).all() and (scale[refused] == SMALL).all()
