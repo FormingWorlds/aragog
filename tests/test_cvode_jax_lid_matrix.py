@@ -154,7 +154,11 @@ def _observed_form(run, local, dense, size, info):
         info['programs'].append(kind)
         info[kind] = np.asarray(out[0] if kind == 'jac' else out)
         if kind == 'jac':
-            info['refused'] = np.flatnonzero(~(np.asarray(out[1]) <= np.asarray(out[2])))
+            miss, limit = map(np.asarray, out[1:])
+            assert np.isfinite(miss).all() and np.isfinite(limit).all(), (
+                'Nonfinite lid diagnostic'
+            )
+            info['refused'] = np.flatnonzero(miss > limit)
         return out
 
     return JACOBIAN_FORM(observe, local, dense, size, info)
@@ -331,8 +335,9 @@ def test_lid_matrix_against_the_full_derivative(validation_plot):
 SMALL = 1e-4
 
 
-def _check_rows(matrix, reference, tol=ROUGH_TOL):
+def _check_rows(matrix, reference, tol=TOL):
     """Check each row against its forward derivative and return the row scales."""
+    assert np.isfinite(reference).all()
     scale = np.maximum(np.abs(reference).max(axis=1), SMALL)
     assert (np.abs(matrix - reference).max(axis=1) <= tol * scale).all()
     return scale
@@ -414,11 +419,11 @@ def test_any_lid_gives_the_full_matrix(name, top, thickness, T_lid):
     y[DELTA:] = thickness, thickness * s._lid_hv.profile_heat(0.0, T_lid, s._lid_T_sol)
     x = (y - scales.state_offset) / scales.state_scale
     J, reference = _matrix(f.jac, x), f.full(x)
-    assert np.isfinite(reference).all()
     np.testing.assert_array_equal(J, f.info[f.info['programs'][-1]])
-    scale = _check_rows(f.info['jac'], reference, TOL)
-    _check_rows(J, reference)
+    scale = _check_rows(f.info['jac'], reference)
+    _check_rows(J, reference, ROUGH_TOL)
     refused = f.info['refused']
+    assert f.info['local_jac'] == (refused.size == 0)
     assert f.info['programs'] == ['jac', 'dense_jac'][: 1 + (refused.size > 0)]
     assert (refused >= DELTA).all() and (scale[refused] == SMALL).all()
 

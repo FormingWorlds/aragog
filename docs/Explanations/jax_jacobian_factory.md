@@ -192,20 +192,36 @@ Test every new dependence against the dense matrix.
 
 ### What an alarm costs
 
-To measure the cost, the limit of the check was set to 0 in 2 of 4 solver calls of 1 process (the runs are not in the repository).
-Each call covered the same 10 yr of a growing closed lid on 320 levels, in 137 steps with 1 matrix each, on 1 core of an Intel Xeon Gold 6148:
+How much time does JAX need to prepare the dense Jacobian after an alarm?
+In a test with a closed lid, this took about 551 s of the 1048 s solve.
+The estimate includes tracing, conversion to compiler input and compilation.
+The compiler itself took 497 s.
+The log records conversion times above 1 s only.
 
-| Call | Wall time (s) | Of this, to trace and compile (s) | Peak memory of the process (GiB) |
+The dense program uses `jax.jacrev` to differentiate all rates together in reverse mode.
+The timings do not apply to a program that handles one rate at a time.
+
+Each solve covered the same 10 yr of lid growth on 320 levels, on 1 core of an Intel Xeon Gold 6148.
+CVODE took 137 steps and requested 137 Jacobians per solve.
+Without an alarm, Aragog evaluates 137 grouped matrices.
+With an alarm on the first request, Aragog discards 1 grouped matrix and evaluates 137 dense matrices, 138 evaluations in all.
+
+The table gives 4 successive solves in 1 process.
+The test set the check limit to zero in calls 2 and 4 to force an alarm.
+The run files are outside the repository.
+
+| Call | Whole solve (s) | Of which, program preparation (s) | Peak process memory (GiB) |
 |---|---|---|---|
 | 1, grouped matrix | 1237 | 1179 | 5.7 |
-| 2, alarm at the first matrix | 1048 | 551 | 8.6 |
+| 2, alarm | 1048 | 551 | 8.6 |
 | 3, grouped matrix | 53 | 0 | 8.4 |
-| 4, alarm at the first matrix | 514 | 0 | 8.4 |
+| 4, alarm | 514 | 0 | 8.4 |
 
-PROTEUS builds a new pair of functions for each solver call, so the call after an alarm starts with the grouped matrix again.
-The process keeps the compiled dense program in memory.
-With a filled JAX compilation cache, the first call of a new process took 270 s and its alarm call 573 s, with a peak of 5.3 GiB.
-All calls gave the same final entropies.
+PROTEUS builds a new pair of functions for each solve, so call 3 starts with the grouped matrix again.
+The process keeps the compiled dense program for call 4.
+With a filled JAX compilation cache, the first solve in a new process took 270 s and its alarm solve 573 s.
+The peak was 5.3 GiB.
+In each process the final mantle entropies were the same for every solve.
 
 ### How an error in the matrix changes a solve
 
