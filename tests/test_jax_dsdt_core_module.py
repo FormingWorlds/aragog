@@ -262,6 +262,7 @@ def test_dsdt_core_module_direct_call_bounds_and_transient_excursion():
     # Excursion test: stub budget returns NaN for T < 1 K to verify the floor guard
     class GuardedBudget:
         stratification = False
+        solid_layer = None
 
         def __init__(self, inner):
             self.inner = inner

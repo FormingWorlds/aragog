@@ -1,6 +1,6 @@
 # Fixed surface temperature
 
-In this tutorial you hold the surface of a mantle shell at a fixed temperature and let the mantle below it cool. You then compare the surface heat flux and the temperature profile from Aragog with the textbook solution for a cooling half space.
+This tutorial shows how Aragog treats the surface of the mantle, which sets how fast a planet loses heat. In sections 1 to 4 you hold the surface of a mantle shell at a fixed temperature, let the mantle below it cool, and compare the result with the textbook solution for a cooling half space. In sections 5 and 6 you set the surface heat flux instead. You see which surface temperature Aragog reports, and you let the flux follow it within a call.
 
 ## What you will learn
 
@@ -8,6 +8,7 @@ In this tutorial you hold the surface of a mantle shell at a fixed temperature a
 - How to read the surface heat flux and the temperature profile from the solver output.
 - How to check a run against a closed-form solution.
 - Which surface temperature Aragog reports when you set the flux instead.
+- How to let the flux follow the surface temperature within a call.
 
 ## What you need
 
@@ -194,10 +195,64 @@ Aragog surface: 1105.511 K
 
 The surface has the temperature of its cell, although the line through the 2 cells is 2.8 K warmer. The reason, and the state in which this makes the surface too cold, are in [The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4).
 
+## 6. A flux that follows the surface
+
+A coupled run calls Aragog again and again. Before each call the atmosphere module gives the heat flux of the present surface temperature. If the call is long, the surface cools a lot, and this flux is then too high for the rest of the call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface.
+
+Here the atmosphere is a simple law, $F = \lambda (T - 1000\ \mathrm{K})$, with $T$ the surface temperature and $\lambda$ = 10 W/m²/K. The top cell of the shell is 250 m thick, so its heat capacity is 10⁹ J/m²/K and it answers to the surface flux within about 3 years. Before each call the script takes the flux from this law at the present surface temperature, and gives that temperature as the reference. It makes 4 calls of 5 years, first with a held flux and then with a flux that follows the surface. The last lines set a cap of 20 K on the change of the surface temperature in 1 call.
+
+```python
+slope = 10.0  # W/m^2/K
+start = np.full(100, pm.const_S_ref + pm.const_Cp * np.log(1100.0 / pm.const_T_ref))
+bc = params.boundary_conditions
+params.solver.end_time = 5.0  # yr per call
+
+
+def surface_temperatures(follow, calls=4):
+    """Surface temperature [K] before the first call and after each call."""
+    entropy, t_surface, history = start, 1100.0, [1100.0]
+    for _ in range(calls):
+        bc.outer_boundary_value = slope * (t_surface - 1000.0)  # the atmosphere, W/m^2
+        bc.surface_flux_slope = slope if follow else None
+        bc.surface_flux_reference_temperature = t_surface if follow else None
+        solver.set_initial_entropy(entropy)
+        solver.solve()
+        state = solver.get_state()
+        entropy, t_surface = state.S_final, float(state.T_magma)
+        history.append(t_surface)
+    return history
+
+
+for name, follow in (('held flux', False), ('flux that follows', True)):
+    history = surface_temperatures(follow)
+    print(f'{name}:', ' '.join(f'{t:.0f}' for t in history), 'K')
+print(f'end above balance: {history[-1] - 1000.0:.1f} K')
+
+params.energy.surface_temperature_step_cap = 20.0  # K
+surface_temperatures(True, calls=1)
+print(f'time of the first call with a cap of 20 K: {solver.get_state().dt_actual:.2f} yr')
+```
+
+The script prints:
+
+```text
+held flux: 1100 872 1144 837 1174 K
+flux that follows: 1100 1010 1001 1000 1000 K
+end above balance: 0.2 K
+time of the first call with a cap of 20 K: 0.47 yr
+```
+
+With the held flux the surface passes the balance at 1000 K in each call, and the swing grows. With the flux that follows, the surface goes to the balance and ends 0.2 K above it. With the cap the call ends after 0.47 years, when the surface has cooled by 20 K. In a coupled run the atmosphere module then gives a new flux. The reason for the swing, and which slope to use, are in [A surface flux that follows the surface temperature](../Explanations/surface_flux_slope.md).
+
 ## What to try next
 
-- Change `outer_boundary_value` and check that $F$ scales with $T_i - T_s$.
-- Use fewer nodes and watch the flux error grow as $(h/\delta)^2$.
+- In sections 1 to 3, change `outer_boundary_value` and check that $F$ scales with $T_i - T_s$.
+- In sections 1 to 3, use fewer nodes and watch the flux error grow as $(h/\delta)^2$. Set `number_of_nodes = 101` again before sections 5 and 6, which give the solver 100 cells.
+- Make the calls of section 6 longer and give the line a wrong slope:
+    1. Set `params.energy.surface_temperature_step_cap = None` and `params.solver.end_time = 20.0`.
+    2. In `surface_temperatures`, change only the line that sets `bc.surface_flux_slope`, to `0.3 * slope if follow else None`.
+    3. Print `surface_temperatures(True)`. The swing comes back: 1100, 792, 1397, 236, 2426 K.
+    4. Use `0.6 * slope` in the same line. The swing dies out: 1100, 934, 1043, 972, 1019 K.
 - Read how the solver sets the surface node in [Surface boundary conditions](../Explanations/surface_bc.md), and the validation cases in [Surface boundary](../Validation/surface.md).
 
 [^cite-turcotte2014]: D. L. Turcotte, G. Schubert, *[Geodynamics](https://doi.org/10.1017/CBO9780511843877)*, 3rd edition, Cambridge University Press, 2014. [SciX](https://scixplorer.org/abs/2014geod.book.....T/abstract).

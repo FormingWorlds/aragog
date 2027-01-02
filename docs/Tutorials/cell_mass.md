@@ -1,6 +1,6 @@
 # The mass of a wet mantle
 
-In this tutorial we write the structure file of a wet mantle and read the mass that Aragog gives to each cell. We then see how the mass changes the cooling time, and why the radiogenic heat needs one more column. You need an installed Aragog and nothing else: the code needs no EOS (equation of state) tables. [The mass of a cell](../Explanations/energy_equation.md#the-mass-of-a-cell) explains the rule, and [the validation page](../Validation/cell_mass.md) shows the checks.
+In this tutorial we write the structure file of a wet mantle and read the mass that Aragog gives to each cell. We then see how the mass changes the cooling time, why the radiogenic heat needs one more column, and how the pressures follow a growing atmosphere. Sections 1 to 6 need an installed Aragog and nothing else. The run of section 7 also needs the [entropy tables](../Reference/data.md#quick-start-bundled-test-data). [The mass of a cell](../Explanations/energy_equation.md#the-mass-of-a-cell) explains the rule, and [the validation page](../Validation/cell_mass.md) shows the checks.
 
 ## 1. Write a structure file
 
@@ -132,9 +132,40 @@ except ValueError as err:
 ValueError: percent.dat: the silicate mass fraction (column 6) must lie in (0, 1.01], got 96.0 to 96.0
 ```
 
-## 6. Use the file in a run
+## 6. Let the atmosphere grow
 
-Start from a copy of `abe_solid.toml` and put `wet.dat` beside it. Change these keys of the `[mesh]` table, so that the radii are those of the first and the last row of the file:
+The pressures of the file belong to the surface pressure of the structure solve, here 1 bar. When the atmosphere grows, its weight presses the mantle at every depth. The last line of the file gives the surface pressure of the solve, and `gas_pressure_now` gives the surface pressure of now.
+
+```python
+with open('wet.dat', 'a') as f:
+    f.write('# surface_pressure_Pa = 1.0e5\n')
+
+
+def pressures(now):
+    """Pressure [bar] of the nodes at the surface pressure `now` [bar], CMB first."""
+    p = Parameters.from_file(str(files('aragog').joinpath('cfg/abe_solid.toml')))
+    p.mesh.inner_radius, p.mesh.outer_radius = r[0], r[-1]
+    p.mesh.eos_method, p.mesh.eos_file = 2, 'wet.dat'
+    p.mesh.gas_pressure_now = 1.0e5 * now
+    read_structure_file(p.mesh)
+    return np.ravel(Mesh(p).basic_pressure) / 1.0e5
+
+
+for now in (1.0, 1001.0):
+    P = pressures(now)
+    print(f'gas of {now:6.0f} bar: {P[-1]:6.0f} bar at the surface, {P[0]:.0f} bar at the CMB')
+```
+
+```text
+gas of      1 bar:      1 bar at the surface, 1350001 bar at the CMB
+gas of   1001 bar:   1001 bar at the surface, 1351001 bar at the CMB
+```
+
+Both pressures rise by the 1000 bar of the new gas. The mass of the cells stays. [Pressures that follow the atmosphere](../Explanations/pressure_eos.md#pressures-that-follow-the-atmosphere) explains the rule.
+
+## 7. Use the file in a run
+
+The [first-run tutorial](firstrun.md) shows where the entropy tables are and how to start a run. Start from a copy of `abe_solid.toml` and put `wet.dat` beside it. Change these keys of the `[mesh]` table, so that the radii are those of the first and the last row of the file:
 
 ```toml
 [mesh]
@@ -142,6 +173,7 @@ inner_radius = 3480000
 outer_radius = 6371000
 eos_method = 2
 eos_file = "wet.dat"
+gas_pressure_now = 1.001e8  # Pa, the 1001 bar of section 6
 ```
 
-The radiogenic heat also needs `radionuclides = true` in the `[energy]` table. [The configuration guide](../How-to/configuration.md) lists the other keys. After a run, `solver.get_state()` holds the mass of each cell in `mass_stag` \[kg\] and its density in `rho_stag` \[kg/m³\].
+Without `gas_pressure_now` the run keeps the pressures of the file, for a gas of 1 bar. The radiogenic heat also needs `radionuclides = true` in the `[energy]` table. [The configuration guide](../How-to/configuration.md) lists the other keys. After a run, `solver.get_state()` holds the mass of each cell in `mass_stag` \[kg\] and its density in `rho_stag` \[kg/m³\].

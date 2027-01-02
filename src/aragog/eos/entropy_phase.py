@@ -17,6 +17,7 @@ import numpy as np
 import numpy.typing as npt
 
 from aragog.config.phases import (
+    MUSH_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_MODES,
     SEPARATION_VISCOSITY_DEFAULT,
@@ -24,10 +25,23 @@ from aragog.config.phases import (
     SolidRheologyParams,
     _compute_arrhenius_viscosity_core,
     _compute_yield_stress_core,
+    check_mush_buoyancy,
     check_viscosity_ceiling,
     merge_rheology,
 )
 from aragog.eos.entropy import EntropyEOS
+from aragog.eos.mush import (
+    MIN_MUSH_CP,
+    MIN_MUSH_DENSITY,
+    MIN_MUSH_DS,
+    MIN_MUSH_DT,
+    local_buoyancy,
+)
+from aragog.rheology_melt import (
+    MELT_VISCOSITY_DEFAULT,
+    MELT_VISCOSITY_LAWS,
+    check_melt_viscosity,
+)
 from aragog.utilities import FloatOrArray, blend_weight, tanh_weight
 
 logger = logging.getLogger('fwl.' + __name__)
@@ -119,6 +133,13 @@ class EntropyPhaseEvaluator:
     separation_buoyancy : str
         Buoyancy of the separation velocity, passed to :func:`mobility_function`:
         ``'mixture'`` (McKenzie 1984, default) or ``'solid'`` (Abe 1995, SPIDER).
+    mush_buoyancy : str
+        ``'mean'`` uses the mean melting temperature. ``'local'`` uses the fractional volume
+        derivative for the flow law and the adiabat with latent heat.
+    melt_viscosity : str
+        ``'constant'`` (default): the melt has ``viscosity_liquid`` at every node.
+        ``'mgsio3'``: it has the value of
+        :func:`~aragog.rheology_melt.log10_melt_viscosity` at the node.
     """
 
     def __init__(
@@ -146,6 +167,8 @@ class EntropyPhaseEvaluator:
         separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT,
         rheology: SolidRheologyParams | dict | None = None,
         defer_rheology_viscosity: bool = False,
+        melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
+        mush_buoyancy: str = MUSH_BUOYANCY_DEFAULT,
     ):
         self._eos = entropy_eos
         self._g = gravitational_acceleration
@@ -175,6 +198,8 @@ class EntropyPhaseEvaluator:
         if cp_blend not in ('latent', 'linear'):
             raise ValueError(f"cp_blend must be 'latent' or 'linear', got {cp_blend!r}")
         self._cp_blend = cp_blend
+        check_mush_buoyancy(mush_buoyancy, cp_blend, const_properties)
+        self._mush_buoyancy = mush_buoyancy
         if separation_viscosity not in SEPARATION_VISCOSITY_MODES:
             raise ValueError(
                 f'separation_viscosity must be one of {SEPARATION_VISCOSITY_MODES}, '
@@ -187,6 +212,8 @@ class EntropyPhaseEvaluator:
                 f'got {separation_buoyancy!r}'
             )
         self._separation_buoyancy = separation_buoyancy
+        check_melt_viscosity(melt_viscosity, const_properties)
+        self._melt_viscosity = melt_viscosity
 
         # State arrays (set by set_entropy / set_pressure / update)
         self.entropy: npt.NDArray = np.array([])
@@ -197,6 +224,7 @@ class EntropyPhaseEvaluator:
         self._temperature_slope: npt.NDArray = np.array([])
         self._density: npt.NDArray = np.array([])
         self._heat_capacity: npt.NDArray = np.array([])
+        self._flow_heat_capacity: npt.NDArray = np.array([])
         self._thermal_expansivity: npt.NDArray = np.array([])
         self._dTdPs_val: npt.NDArray = np.array([])
         self._melt_fraction: npt.NDArray = np.array([])
@@ -324,7 +352,7 @@ class EntropyPhaseEvaluator:
         # ── Step 1: phase boundaries (computed ONCE) ────────────────
         S_sol = eos.solidus_entropy(P_arr)
         S_liq = eos.liquidus_entropy(P_arr)
-        dS_phase = np.maximum(S_liq - S_sol, 1e-10)
+        dS_phase = np.maximum(S_liq - S_sol, MIN_MUSH_DS)
 
         # phi (truncated) and gphi (untruncated)
         gphi = (S_arr - S_sol) / dS_phase
@@ -353,23 +381,25 @@ class EntropyPhaseEvaluator:
         # from the boundary Cp and dTdPs tables through the identity
 
         # ── Step 3: intermediate two-phase properties (SPIDER 222-249) ──
-        dT_phase = np.maximum(T_liq - T_sol, 1e-10)
+        dT_phase = np.maximum(T_liq - T_sol, MIN_MUSH_DT)
         T_avg = T_sol + 0.5 * dT_phase
 
         # T: linear blend (line 222-224)
         T_mixed = phi_arr * T_liq + (1.0 - phi_arr) * T_sol
 
         # rho: harmonic mean (line 236-237)
-        inv_rho_mixed = phi_arr / np.maximum(rho_liq, 1.0) + (1.0 - phi_arr) / np.maximum(
-            rho_sol, 1.0
-        )
+        inv_rho_mixed = phi_arr / np.maximum(rho_liq, MIN_MUSH_DENSITY) + (
+            1.0 - phi_arr
+        ) / np.maximum(rho_sol, MIN_MUSH_DENSITY)
         rho_mixed = 1.0 / np.maximum(inv_rho_mixed, 1e-30)
 
         if self._cp_blend == 'latent':
             # alpha: composite (SPIDER eos_composite.c:246)
-            alpha_mixed = (rho_sol - rho_liq) / dT_phase / np.maximum(rho_mixed, 1.0)
+            alpha_mixed = (
+                (rho_sol - rho_liq) / dT_phase / np.maximum(rho_mixed, MIN_MUSH_DENSITY)
+            )
             # Cp: latent-heat augmented (SPIDER lines 227-232)
-            Cp_mixed = np.maximum((S_liq - S_sol) / dT_phase * T_avg, 100.0)
+            Cp_mixed = np.maximum((S_liq - S_sol) / dT_phase * T_avg, MIN_MUSH_CP)
         else:
             # Linear-blend branch: blends pure-phase table values at the
             # phase boundaries without the latent-heat augmentation. Used
@@ -384,9 +414,27 @@ class EntropyPhaseEvaluator:
             alpha_liq_b = dTdPs_liq * rho_liq * Cp_liq / np.maximum(T_liq, 1.0)
             alpha_mixed = phi_arr * alpha_liq_b + (1.0 - phi_arr) * alpha_sol_b
 
+        cp_flow = Cp_mixed
+        if self._mush_buoyancy == 'local':
+            # Leave non-finite entropy to the table domain check.
+            alpha_mixed, cp_flow = local_buoyancy(
+                alpha_mixed,
+                T_mixed,
+                rho_mixed,
+                rho_sol,
+                rho_liq,
+                S_liq - S_sol,
+                T_liq - T_sol,
+                weight=np.where(np.isfinite(S_arr), smth, 0.0),
+                pressure=P_arr,
+                xp=np,
+            )
+
         # dTdPs: analytical from intermediates (line 249)
         dTdPs_mixed = (
-            alpha_mixed * T_mixed / (np.maximum(rho_mixed, 1.0) * np.maximum(Cp_mixed, 100.0))
+            alpha_mixed
+            * T_mixed
+            / (np.maximum(rho_mixed, MIN_MUSH_DENSITY) * np.maximum(cp_flow, MIN_MUSH_CP))
         )
 
         # cond: linear blend (line 252-253)
@@ -448,6 +496,8 @@ class EntropyPhaseEvaluator:
         )
         self._density = _blend(rho_mixed, rho_single)
         self._heat_capacity = _blend(Cp_mixed, Cp_single)
+        if self._mush_buoyancy == 'local':
+            self._flow_heat_capacity = _blend(cp_flow, Cp_single)
         self._thermal_expansivity = _blend(alpha_mixed, alpha_single)
         self._dTdPs_val = _blend(dTdPs_mixed, dTdPs_single)
         self._thermal_conductivity_val = _blend(cond_mixed, cond_single)
@@ -461,6 +511,7 @@ class EntropyPhaseEvaluator:
                 '_temperature_slope',
                 '_density',
                 '_heat_capacity',
+                '_flow_heat_capacity',
                 '_thermal_expansivity',
                 '_dTdPs_val',
                 '_thermal_conductivity_val',
@@ -507,8 +558,15 @@ class EntropyPhaseEvaluator:
                 f'table [{self._eos.S_min:.0f}, {self._eos.S_max:.0f}]'
             )
 
+    def viscosity_melt(self) -> FloatOrArray:
+        """Viscosity of the melt [Pa s]: the constant, or the law at the P and T of each node."""
+        if self._melt_viscosity == 'constant':
+            return self._visc_liquid
+        law = MELT_VISCOSITY_LAWS[self._melt_viscosity]
+        return 10.0 ** law(self._temperature, self.pressure)
+
     def blend_viscosity_with_solid(self, eta_solid: FloatOrArray) -> FloatOrArray:
-        """Two-stage log10 blend of ``eta_solid`` with ``self._visc_liquid``.
+        """Two-stage log10 blend of ``eta_solid`` with the viscosity of the melt.
 
         Parameters
         ----------
@@ -528,7 +586,7 @@ class EntropyPhaseEvaluator:
         log_visc_solid = np.log10(
             np.maximum(np.atleast_1d(np.asarray(eta_solid, dtype=float)), 1.0e-30)
         )
-        log_visc_liq = np.log10(self._visc_liquid)
+        log_visc_liq = np.log10(self.viscosity_melt())
         log_visc_mixed = (1.0 - w) * log_visc_solid + w * log_visc_liq
         phi_thresh = self._rheology.visc_single_threshold
         log_visc_single = np.where(phi_arr > phi_thresh, log_visc_liq, log_visc_solid)
@@ -650,13 +708,21 @@ class EntropyPhaseEvaluator:
 
         dT/dr|_S = -g * alpha * T / Cp
         """
-        return -self._g * self._thermal_expansivity * self._temperature / self._heat_capacity
+        return (
+            -self._g * self._thermal_expansivity * self._temperature / self.flow_heat_capacity()
+        )
 
     def gravitational_acceleration(self) -> FloatOrArray:
         return self._g
 
     def heat_capacity(self) -> FloatOrArray:
         return self._heat_capacity
+
+    def flow_heat_capacity(self) -> FloatOrArray:
+        """Heat capacity for flow and the adiabat [J/kg/K] at each node."""
+        if self._mush_buoyancy == 'local':
+            return self._flow_heat_capacity
+        return self.heat_capacity()
 
     def temperature_slope(self) -> FloatOrArray:
         """Slope ``(dT/dS)_P`` [K^2 kg/J] of the blended temperature.
@@ -718,7 +784,7 @@ class EntropyPhaseEvaluator:
         3. Stokes settling (high porosity): F = d^2 * 2/9
 
         The drag viscosity is set by ``separation_viscosity``: ``'melt'``
-        uses the fixed single-phase liquid viscosity, matching SPIDER's
+        uses the viscosity of the melt (:meth:`viscosity_melt`), as SPIDER's
         ``GetGravitationalHeatFlux``; ``'mixture'`` uses the
         rheological-transition-blended bulk viscosity, so settling locks
         up through the same phi_rheo transition that sets the bulk
@@ -745,7 +811,7 @@ class EntropyPhaseEvaluator:
         if self._separation_viscosity == 'mixture':
             eta_l = self.viscosity()
         elif self._separation_viscosity == 'melt':
-            eta_l = self._visc_liquid
+            eta_l = self.viscosity_melt()
         else:
             raise ValueError(f'unhandled separation_viscosity {self._separation_viscosity!r}')
 

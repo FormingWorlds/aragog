@@ -42,6 +42,12 @@ The entropy equation of the mesh has the capacitance $\rho T$ with the two phase
 
 $S_f$ is the entropy of the melt and $S_b$ that of the crust at its base. The left side is the heat released when melt joins the crust, latent heat of the melt fraction included; a melt at the base entropy releases none. The melt delivers $F_b$, the larger of the heat flux into the top cell from below and the flux of a boundary layer at the critical Rayleigh number `lid_ra_crit`, and at least 0. With `energy.convection` off the melt does not convect, so $F_b$ is the flux into the top cell from below, or 0.
 
+### Convection at either base
+
+The boundary layer supplies the convective heat flux $q_\mathrm{conv}$ (W/m²).
+It uses the [expansivity](mush_buoyancy.md) of the top cell.
+Its thermal diffusivity uses the heat capacity of the conductive flux.
+
 ### The base at the melt temperature
 
 **Why.** The lid-base temperature of the solid rheology can lie above the temperature of the melt below the crust, for example a fixed `lid_base_temperature` of 1300 K over a top cell at 1200 K. Material at the melt temperature cannot join a crust whose base is warmer: the jump $W(S_f) - W(S_b)$ would turn negative and the crust would grow from heat it does not get.

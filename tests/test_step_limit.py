@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from hypothesis import example, given, settings
@@ -215,10 +217,11 @@ def test_the_roots_that_cvode_found_name_the_event():
     assert capped.fired(4001.0, y, [-1] * capped.n_roots) == 'cap'
 
 
-def _segments(h_events, rate_h, ends):
+def _segments(h_events, rate_h, ends, *, ceiling=LONGEST, t_ref=1.0):
     """Return the segment log, rate flags, step limits and order flags for simulated segments."""
     end = 1e5
     s = EntropySolver.__new__(EntropySolver)
+    s.parameters = SimpleNamespace(energy=SimpleNamespace(phase_boundary_max_step_yr=ceiling))
     s._output_grid = lambda t0, t1: np.linspace(t0, t1, 5)
     armed, steps, free = [], [], []
     y0 = np.array([1100.0, 1150.0])
@@ -243,8 +246,8 @@ def _segments(h_events, rate_h, ends):
         y0=y0,
         h_at=lambda t, y: next(reads, 0.5),  # 0.5 yr shows a read that no test expects
         roots_at=_roots,
-        t_ref=1.0,
-        h_min=1.0,
+        t_ref=t_ref,
+        h_min=1.0 / t_ref,
         rate_h=rate_h,
         rtol=1e-8,
         atol=1e-8,
@@ -252,14 +255,31 @@ def _segments(h_events, rate_h, ends):
     return res.segments, armed, steps, free
 
 
+def test_phase_boundary_max_step_yr_limits_raises_in_solver_units():
+    """With a 10 yr time scale, an 80 yr start can rise to 1000 yr and fall to its floor."""
+    log, armed, steps, _ = _segments(
+        [8.0],
+        lambda t, y: 200.0 if t < 9e4 else 4.0,
+        [(8e4, 'rate'), (9e4, 'rate')],
+        ceiling=1000.0,
+        t_ref=10.0,
+    )
+    assert steps == pytest.approx([8.0, 100.0, 8.0])
+    assert [h for _, _, h in log] == pytest.approx([80.0, 1000.0, 80.0])
+    assert armed == [True, True, True]
+
+
 @pytest.mark.parametrize('start', [90.0, 99.0, 100.0])
-def test_a_call_from_90_yr_never_reads_the_rate_between_events(start):
+@pytest.mark.parametrize('ceiling', [100.0, 1000.0])
+def test_a_call_from_90_yr_never_reads_the_rate_between_events(start, ceiling):
     """A call whose first limit is at least 90 yr has no ``rate`` component, also after an event at 2 yr."""
 
     def forbidden(t, y):
         raise AssertionError('rate read between events')
 
-    log, armed, steps, _ = _segments([start, 2.0], forbidden, [(5e4, 'progress')])
+    log, armed, steps, _ = _segments(
+        [start, 2.0], forbidden, [(5e4, 'progress')], ceiling=ceiling
+    )
     assert armed == [False, False] and steps == [start, 2.0]
     assert [n for _, n, _ in log] == ['start', 'progress']
 

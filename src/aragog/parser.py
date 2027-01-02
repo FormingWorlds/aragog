@@ -13,6 +13,8 @@ strict-rejected at load time. Remove the section.
 from __future__ import annotations
 
 import logging
+import os
+import re
 import tomllib  # noqa: F401
 import warnings
 from collections.abc import Mapping
@@ -30,6 +32,7 @@ from aragog.config.boundary import (
     check_lid_mush_base,
     check_lid_surface,
     check_subgrid_lid,
+    check_surface_flux_slope,
     check_surface_temperature,
     check_top_node,
     open_part_of,
@@ -38,18 +41,25 @@ from aragog.config.energy import (
     CONVECTIVE_THRESHOLD_DEFAULT,
     EOS_FLOOR_MARGIN_DEFAULT,
     MLT_SWITCH_WIDTH_DEFAULT,
+    PHASE_BOUNDARY_MAX_STEP_YR,
+    check_cmb_transition_levels,
     check_convective_threshold,
     check_eos_floor_margin,
     check_mlt_switch_width,
+    check_phase_boundary_max_step_yr,
+    check_separation_follows_temperature,
+    check_surface_temperature_step_cap,
 )
-from aragog.config.mesh import UNIFORM_CELL, check_cell_thickness
+from aragog.config.mesh import UNIFORM_CELL, check_cell_thickness, checked_gas_pressure
 from aragog.config.phases import (
     MATPROP_SMOOTH_WIDTH_DEFAULT,
+    MUSH_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_MODES,
     SEPARATION_VISCOSITY_DEFAULT,
     SEPARATION_VISCOSITY_MODES,
     check_matprop_smooth_width,
+    check_mush_buoyancy,
 )
 from aragog.config.solver import check_eos_domain_mode, check_eos_domain_tolerance
 from aragog.rheology import (
@@ -58,6 +68,8 @@ from aragog.rheology import (
     delegate_rheology,
     merge_rheology,
 )
+from aragog.rheology_melt import MELT_VISCOSITY_DEFAULT, check_melt_viscosity
+from aragog.separation import SEPARATION_HEAT_DEFAULT, check_separation_heat
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
@@ -175,6 +187,9 @@ class _BoundaryConditionsParameters:
     lid_mush_base: bool = False
     lid_surface_flux_cap: float | None = None
     lid_surface_flux_slope: float | None = None
+    # Slope [W/m^2/K] and reference temperature [K] of the surface flux (BoundaryConfig).
+    surface_flux_slope: float | None = None
+    surface_flux_reference_temperature: float | None = None
     # Surface temperature [K]: core_module shell contrast, and the held lid (BoundaryConfig).
     surface_temperature: float | None = None
     # Open part of the lid on the flux boundary, set together (units in BoundaryConfig).
@@ -224,6 +239,12 @@ class _BoundaryConditionsParameters:
         check_top_node(self.top_node, self.core_bc)
         check_lid_mush_base(self.lid_mush_base, self.subgrid_lid)
         check_surface_temperature(self.surface_temperature)
+        check_surface_flux_slope(
+            self.surface_flux_slope,
+            self.surface_flux_reference_temperature,
+            self.outer_boundary_condition,
+            self.subgrid_lid,
+        )
         check_lid_surface(
             self.outer_boundary_condition,
             self.lid_mush_base,
@@ -311,6 +332,8 @@ class _EnergyParameters:
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
     # unset); 'cubic_hermite', the weight 16 x^2 (1 - x)^2 at the melt fraction x of the law.
     phase_smoothing: str = 'tanh'
+    # Jgrav from the melt fractions of the profile inside the cells, not from the cell means
+    separation_subcell: bool = False
     # 'cvode' (SUNDIALS CVODE via sundials4py, default), 'radau' or 'bdf' (scipy);
     # without sundials4py, 'cvode' falls back to Radau with a warning.
     solver_method: str = 'cvode'
@@ -336,7 +359,12 @@ class _EnergyParameters:
     # disables each.
     temperature_step_cap: float | None = None
     entropy_step_cap: float | None = None
+    # Cap on the change of the surface temperature in 1 call [K], in every phase state.
+    surface_temperature_step_cap: float | None = None
     eos_floor_margin: float | None = EOS_FLOOR_MARGIN_DEFAULT
+    # Equal melt intervals of the lowest cell that end a call while it freezes; 0 is off.
+    # See EnergyConfig.cmb_transition_levels.
+    cmb_transition_levels: int = 0
     # Proximity band [J/kg/K] within which a cell counts as near a phase boundary.
     # Tightens max_step to resolve stiff RHS across the solidus/liquidus; a 'rate' call on
     # CVODE also arms its segments within the stiff zone when that is wider.
@@ -346,15 +374,25 @@ class _EnergyParameters:
     phase_boundary_cap: str | None = None
 
     tidal_array: npt.NDArray = field(default_factory=lambda: np.array([0.0], dtype=float))
+    phase_boundary_max_step_yr: float = PHASE_BOUNDARY_MAX_STEP_YR
+
+    # Heat of 1 kg of moving melt: 'phase' or 'interval'. See EnergyConfig.separation_heat.
+    separation_heat: str = SEPARATION_HEAT_DEFAULT
+    separation_follows_temperature: bool = False
 
     def __post_init__(self):
+        check_separation_follows_temperature(self.separation_follows_temperature)
         check_convective_threshold(self.convective_threshold)
         check_mlt_switch_width(self.mlt_switch_width, self.convective_threshold)
+        check_separation_heat(self.separation_heat)
         if self.phase_boundary_cap not in (None, 'fixed', 'rate'):
             raise ValueError(
                 f'phase_boundary_cap must be fixed or rate, got {self.phase_boundary_cap!r}'
             )
         check_eos_floor_margin(self.eos_floor_margin)
+        check_surface_temperature_step_cap(self.surface_temperature_step_cap)
+        check_cmb_transition_levels(self.cmb_transition_levels)
+        check_phase_boundary_max_step_yr(self.phase_boundary_max_step_yr)
 
 
 @dataclass
@@ -399,9 +437,42 @@ class _MeshParameters:
     # unset. 'uniform' sets the outer cell to the top cell of the uniform mesh. See MeshConfig.
     surface_cell_thickness: float | str = UNIFORM_CELL
     cmb_cell_thickness: float = 3000.0
+    # Current surface pressure [Pa], which the pressures of ``eos_file`` follow; None keeps the
+    # pressures of the file. See MeshConfig.
+    gas_pressure_now: float | None = None
+    # Surface pressure [Pa] that the solve of ``eos_file`` used, from ``read_structure_file``.
+    eos_surface_pressure: float | None = field(default=None, init=False)
 
     def __post_init__(self):
         check_cell_thickness(self)
+        checked_gas_pressure(self.gas_pressure_now)
+
+    @property
+    def gas_pressure_change(self) -> float:
+        """Change of the surface pressure since the structure solve [Pa], 0 where one of the 2
+        pressures is not known."""
+        now = checked_gas_pressure(self.gas_pressure_now)
+        if now is None or self.eos_surface_pressure is None:
+            return 0.0
+        return now - self.eos_surface_pressure
+
+
+def _solved_surface_pressure(eos_file: str, last_line: str) -> float | None:
+    """Surface pressure [Pa] in ``# surface_pressure_Pa = <value>``, the last line of
+    ``eos_file``; None for a line of another name, ``ValueError`` for one without a pressure."""
+    if not re.search(r'#\s*surface_pressure_Pa(?![\w.-])', last_line):
+        return None
+    line = re.fullmatch(r'\s*#\s*surface_pressure_Pa\s*=\s*(\S+)\s*', last_line)
+    try:
+        pressure = float(line[1]) if line else np.nan
+    except ValueError:
+        pressure = np.nan
+    if not 0.0 <= pressure < np.inf:
+        raise ValueError(
+            f'{eos_file}: the last line must be "# surface_pressure_Pa = <pressure in Pa>", '
+            f'got {last_line!r}'
+        )
+    return pressure
 
 
 def read_structure_file(mesh: _MeshParameters) -> None:
@@ -409,7 +480,9 @@ def read_structure_file(mesh: _MeshParameters) -> None:
 
     The columns are radius [m], pressure [Pa], density [kg/m^3], gravity [m/s^2], an unread
     fifth one (temperature) and, optionally, the silicate mass fraction of that density:
-    ``eos_silicate_fraction`` is None without it.
+    ``eos_silicate_fraction`` is None without it. ``eos_surface_pressure`` is the surface pressure
+    [Pa] of the solve from the last line, ``# surface_pressure_Pa = <value>``, and None without
+    that line.
 
     Raises
     ------
@@ -418,10 +491,12 @@ def read_structure_file(mesh: _MeshParameters) -> None:
         rise from row to row, or it stops more than 1 of its row spacings before an end of the
         mantle (rows at the cell centres leave a part of 1 spacing). Also for a density that is
         not positive and finite, and a silicate mass fraction outside (0, 1.01], a bound that
-        leaves room for a column scaled to a given silicate mass. ``mesh`` then keeps its
-        arrays.
+        leaves room for a column scaled to a given silicate mass, and for a
+        ``surface_pressure_Pa`` that is no pressure. ``mesh`` then keeps its arrays.
     """
-    columns = np.loadtxt(mesh.eos_file, ndmin=2).T
+    with np.lib.npyio.DataSource().open(os.fspath(mesh.eos_file), 'rt') as f:  # reads .gz too
+        lines = f.read().rstrip().split('\n')
+    columns = np.loadtxt(lines, ndmin=2).T
     if len(columns) < 4:
         raise ValueError(f'{mesh.eos_file} needs at least 4 columns, got {len(columns)}')
     radius, density, fraction = columns[0], columns[2], columns[5] if len(columns) > 5 else None
@@ -447,6 +522,7 @@ def read_structure_file(mesh: _MeshParameters) -> None:
             f'{mesh.eos_file}: the silicate mass fraction (column 6) must lie in (0, 1.01], '
             f'got {fraction.min()} to {fraction.max()}'
         )
+    mesh.eos_surface_pressure = _solved_surface_pressure(mesh.eos_file, lines[-1])
     mesh.eos_radius, mesh.eos_pressure, mesh.eos_density, mesh.eos_gravity = columns[:4]
     mesh.eos_silicate_fraction = fraction
 
@@ -485,6 +561,9 @@ class _PhaseMixedParameters:
     const_log10visc: float = 2.0
     const_T_ref: float = 3500.0
     const_S_ref: float = 3000.0
+    # Viscosity of the melt: "constant" (phase_liquid.viscosity, default) or "mgsio3".
+    melt_viscosity: str = MELT_VISCOSITY_DEFAULT
+    mush_buoyancy: str = MUSH_BUOYANCY_DEFAULT
 
     def __post_init__(self):
         check_matprop_smooth_width(self.matprop_smooth_width)
@@ -498,6 +577,8 @@ class _PhaseMixedParameters:
                 'separation_buoyancy must be one of '
                 f'{SEPARATION_BUOYANCY_MODES}, got {self.separation_buoyancy!r}'
             )
+        check_melt_viscosity(self.melt_viscosity, self.const_properties)
+        check_mush_buoyancy(self.mush_buoyancy, self.cp_blend, self.const_properties)
         rho = self.const_rho  # density of every cell in the constant-property mode
         number = isinstance(rho, Real) and not isinstance(rho, bool)
         if self.const_properties and not (number and 0.0 < rho < np.inf):

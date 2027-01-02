@@ -30,6 +30,8 @@ from __future__ import annotations
 import importlib.resources
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -390,6 +392,28 @@ def test_from_file_no_arguments_raises():
 
     with pytest.raises(ValueError, match='at least one configuration filename'):
         Parameters.from_file()
+
+
+@pytest.mark.parametrize('cfg', ['abe_solid.toml', 'abe_mixed.cfg'])
+def test_phase_boundary_max_step_yr_file_round_trip(tmp_path, cfg):
+    """TOML and INI preserve fractional years and both endpoints."""
+    from aragog.parser import Parameters
+
+    src = importlib.resources.files('aragog').joinpath(f'cfg/{cfg}').read_text()
+    assert src.count('[energy]\n') == 1
+    path = tmp_path / cfg
+
+    @settings(max_examples=15, deadline=None)
+    @given(st.floats(100, 10000))
+    @example(100)
+    @example(10000)
+    def check(years):
+        """Parse a file with the exact decimal representation of this step."""
+        line = f'phase_boundary_max_step_yr = {years!r}'
+        path.write_text(src.replace('[energy]\n', f'[energy]\n{line}\n'))
+        assert Parameters.from_file(path).energy.phase_boundary_max_step_yr == years
+
+    check()
 
 
 @pytest.mark.parametrize('cfg', ['abe_solid.toml', 'abe_mixed.cfg'])

@@ -28,9 +28,12 @@ from aragog.config.energy import (
     MLT_SWITCH_WIDTH_DEFAULT,
     check_convective_threshold,
     check_mlt_switch_width,
+    check_separation_follows_temperature,
 )
 from aragog.config.phases import (
+    LID_SHARED,
     MATPROP_SMOOTH_WIDTH_WARN_MAX,
+    MUSH_BUOYANCY_DEFAULT,
     R_GAS,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_MODES,
@@ -41,13 +44,32 @@ from aragog.config.phases import (
     _compute_effective_viscosity_core,
     _compute_stagnant_lid_state_core,
     _compute_yield_stress_core,
+    _interior_and_lid_weights,
     _viscous_mixing_length_factor_core,
+    check_mush_buoyancy,
     check_viscosity_ceiling,
     merge_rheology,
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
-from aragog.separation import GRID, ROUNDS, face_flux, peak_melt_fraction
+from aragog.rheology_melt import (
+    MELT_VISCOSITY_DEFAULT,
+    MELT_VISCOSITY_LAWS,
+    check_melt_viscosity,
+)
+from aragog.separation import (
+    GRID,
+    ROUNDS,
+    SEPARATION_HEAT_DEFAULT,
+    check_moving_melt_heat,
+    check_separation_heat,
+    face_flux,
+    face_melt_fractions,
+    heat_flux_law,
+    heat_of_moving_melt,
+    peak_melt_fraction,
+    temperature_limited_flux,
+)
 from aragog.utilities import (
     mixing_melt_fraction,
     onset_ramp,
@@ -86,13 +108,15 @@ class PhaseProperties(NamedTuple):
     smth: jax.Array | None = None  # [-]
     visc_solid_weight: jax.Array | None = None  # [-]
     temperature_slope: jax.Array | None = None  # (dT/dS)_P [K^2 kg/J]
+    log10_visc_melt: jax.Array | None = None  # log10 of the melt viscosity [Pa s]
+    flow_heat_capacity: jax.Array | None = None  # [J/kg/K]
 
 
 class FluxOutput(NamedTuple):
     """Output from the flux computation at basic nodes."""
 
     heat_flux: jax.Array  # total heat flux [W/m^2]
-    mass_flux: jax.Array  # mass flux [kg/m^2/s]
+    jgrav_heat: jax.Array  # heat flux of gravitational separation, a part of heat_flux [W/m^2]
     eddy_diffusivity: jax.Array  # [m^2/s]
     heating: jax.Array  # internal heating at staggered nodes [W/kg]
     # (radio + tidal). The volumetric-work
@@ -113,6 +137,7 @@ class FluxOutput(NamedTuple):
     # contribution independently of whether
     # the integrator's RHS includes it.
     T_lid_iso: jax.Array | None = None  # lid-base isotherm [K] of the 'lid' stress closure
+    lid_shared: jax.Array | None = None  # the numbers of ``LID_SHARED``, with ``lid_shift``
 
 
 # ---------------------------------------------------------------------------
@@ -172,9 +197,17 @@ class PhaseParams(eqx.Module):
     # separation_buoyancy_mixture: above 0.5 -> 1 - phi on the BKC and RG mobility
     # (McKenzie 1984); otherwise buoyancy against the solid (Abe 1995, SPIDER).
     separation_buoyancy_mixture: float
+    # Heat of the moving melt (aragog.separation.heat_of_moving_melt); static: it picks the program.
+    separation_heat: str = eqx.field(static=True)
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
     # True with inner boundary conditions 2 and 3: kappa_h[0] = max(kappa_h_mlt[1], floor[0]).
     cmb_from_node_1: bool = eqx.field(static=True, default=False)
+    # Melt fractions of Jgrav from the profile inside the cells; static: it picks the program.
+    separation_subcell: bool = eqx.field(static=True, default=False)
+    separation_follows_temperature: bool = eqx.field(static=True, default=False)
+    mush_buoyancy: str = eqx.field(static=True, default=MUSH_BUOYANCY_DEFAULT)
+    # 'constant': log10_visc_liquid at every node; 'mgsio3': the law at the P and T of the node.
+    melt_viscosity: str = eqx.field(static=True, default=MELT_VISCOSITY_DEFAULT)
 
     def __init__(
         self,
@@ -201,6 +234,11 @@ class PhaseParams(eqx.Module):
         rheology: SolidRheologyParams | None = None,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
+        separation_subcell: bool = False,
+        melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
+        separation_heat: str = SEPARATION_HEAT_DEFAULT,
+        separation_follows_temperature: bool = False,
+        mush_buoyancy: str = MUSH_BUOYANCY_DEFAULT,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -246,6 +284,8 @@ class PhaseParams(eqx.Module):
                 f'got {separation_buoyancy!r}'
             )
         self.separation_buoyancy_mixture = {'mixture': 1.0, 'solid': 0.0}[separation_buoyancy]
+        check_separation_heat(separation_heat)
+        self.separation_heat = separation_heat
         rheo_obj = merge_rheology(rheology, {})
         rheo_obj.__post_init__()
         check_viscosity_ceiling(viscosity_solid, rheo_obj)
@@ -258,6 +298,13 @@ class PhaseParams(eqx.Module):
                 raise ValueError('phi_width must be finite and positive')
         self.rheology = rheo_obj
         self.cmb_from_node_1 = bool(cmb_from_node_1)
+        self.separation_subcell = bool(separation_subcell)
+        check_separation_follows_temperature(separation_follows_temperature)
+        self.separation_follows_temperature = separation_follows_temperature
+        check_mush_buoyancy(mush_buoyancy)
+        self.mush_buoyancy = mush_buoyancy
+        check_melt_viscosity(melt_viscosity)
+        self.melt_viscosity = melt_viscosity
 
     @classmethod
     def from_parameters(cls, parameters: Any, **overrides: Any) -> 'PhaseParams':
@@ -307,16 +354,27 @@ class PhaseParams(eqx.Module):
             'separation_viscosity': str(parameters.phase_mixed.separation_viscosity),
             'convective_threshold': float(parameters.energy.convective_threshold),
             'mlt_switch_width': float(parameters.energy.mlt_switch_width),
+            'separation_heat': parameters.energy.separation_heat,
             'separation_buoyancy': str(
                 getattr(
                     parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
                 )
             ),
+            'separation_subcell': bool(parameters.energy.separation_subcell),
+            'separation_follows_temperature': parameters.energy.separation_follows_temperature,
             'rheology': getattr(parameters.phase_solid, 'rheology', None),
             'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
+            'melt_viscosity': parameters.phase_mixed.melt_viscosity,
+            'mush_buoyancy': parameters.phase_mixed.mush_buoyancy,
         }
         kwargs.update(overrides)
+        check_melt_viscosity(kwargs['melt_viscosity'], parameters.phase_mixed.const_properties)
+        check_mush_buoyancy(
+            kwargs['mush_buoyancy'],
+            parameters.phase_mixed.cp_blend,
+            parameters.phase_mixed.const_properties,
+        )
         return cls(**kwargs)
 
 
@@ -370,10 +428,15 @@ class MeshArrays(eqx.Module):
     top_ratio: float
     top_bounds: jax.Array  # [J/kg/K], (S_min, S_max)
 
-    # Peak of the separation law at the interior faces, or the law itself (stored_separation_law)
-    # where it follows the state; both None: a full search in each evaluation of the fluxes
+    # Peak of _upwind_law at the interior faces, or that law (stored_separation_law) where
+    # it follows the state; both None: a full search in each evaluation of the fluxes
     separation_peak: jax.Array | None = eqx.field(init=False)
     separation_table: jax.Array | None = eqx.field(init=False)
+    # (separation_heat, rheology.enabled) of the stored peak, from with_separation_peak. None on
+    # any other mesh, where a peak set by hand is taken as it is.
+    separation_peak_law: tuple[str, bool] | None = eqx.field(
+        static=True, init=False, default=None
+    )
 
     def __init__(
         self,
@@ -701,6 +764,7 @@ def blend_viscosity_with_solid_jax(
     phi: jax.Array,
     smth: jax.Array,
     log10_eta_solid: jax.Array | float,
+    log10_eta_melt: jax.Array | float,
     params: PhaseParams,
 ) -> jax.Array:
     """Blend solid and liquid dynamic viscosities across the mushy zone.
@@ -714,9 +778,11 @@ def blend_viscosity_with_solid_jax(
     log10_eta_solid : jax.Array or float
         Base-10 logarithm of the solid-branch dynamic viscosity ``log10(eta_solid [Pa s])``,
         finite real scalar or array.
+    log10_eta_melt : jax.Array or float
+        The same for the melt, finite real scalar or array.
     params : PhaseParams
-        Static phase parameters providing ``phi_rheo``, ``phi_width``,
-        ``log10_visc_liquid``, and ``rheology.visc_single_threshold``.
+        Static phase parameters providing ``phi_rheo``, ``phi_width`` and
+        ``rheology.visc_single_threshold``.
 
     Returns
     -------
@@ -724,9 +790,9 @@ def blend_viscosity_with_solid_jax(
         Blended dynamic viscosity [Pa s], strictly positive in ``(0, +inf)``.
     """
     w = tanh_weight(phi, params.phi_rheo, params.phi_width)
-    log_visc_mixed = (1.0 - w) * log10_eta_solid + w * params.log10_visc_liquid
+    log_visc_mixed = (1.0 - w) * log10_eta_solid + w * log10_eta_melt
     log_visc_single = jnp.where(
-        phi > params.rheology.visc_single_threshold, params.log10_visc_liquid, log10_eta_solid
+        phi > params.rheology.visc_single_threshold, log10_eta_melt, log10_eta_solid
     )
     log_visc = smth * log_visc_mixed + (1.0 - smth) * log_visc_single
     return 10.0**log_visc
@@ -772,8 +838,13 @@ def evaluate_phase(
         k_solid=params.k_solid,
         k_liquid=params.k_liquid,
         matprop_smooth_width=params.matprop_smooth_width,
+        mush_buoyancy=params.mush_buoyancy,
     )
     phi = state.melt_fraction
+    log10_visc_melt = params.log10_visc_liquid
+    if params.melt_viscosity != 'constant':
+        law = MELT_VISCOSITY_LAWS[params.melt_viscosity]
+        log10_visc_melt = law(state.temperature, P, xp=jnp)
 
     eta_diff = None
     tau_y = None
@@ -809,17 +880,18 @@ def evaluate_phase(
             xp=jnp,
         )
         log10_eta_solid = jnp.log10(jnp.maximum(eta_diff, jnp.finfo(float).tiny))
-        viscosity = blend_viscosity_with_solid_jax(phi, state.smth, log10_eta_solid, params)
     else:
-        viscosity = blend_viscosity_with_solid_jax(
-            phi, state.smth, params.log10_visc_solid, params
-        )
+        log10_eta_solid = params.log10_visc_solid
+    viscosity = blend_viscosity_with_solid_jax(
+        phi, state.smth, log10_eta_solid, log10_visc_melt, params
+    )
     kinematic_viscosity = viscosity / state.density
 
     return PhaseProperties(
         temperature=state.temperature,
         density=state.density,
         heat_capacity=state.heat_capacity,
+        flow_heat_capacity=state.flow_heat_capacity,
         thermal_expansivity=state.thermal_expansivity,
         dTdPs=state.dTdPs,
         melt_fraction=phi,
@@ -833,6 +905,7 @@ def evaluate_phase(
         smth=state.smth,
         temperature_slope=state.temperature_slope,
         visc_solid_weight=visc_solid_weight,
+        log10_visc_melt=log10_visc_melt,
     )
 
 
@@ -852,6 +925,7 @@ def relative_velocity(
     melt_fraction: jax.Array,
     gravity: jax.Array,
     viscosity: jax.Array,
+    log10_visc_melt: jax.Array | None = None,
 ) -> jax.Array:
     """Melt-solid relative velocity for gravitational separation [m/s].
 
@@ -863,15 +937,22 @@ def relative_velocity(
     terms (McKenzie 1984); otherwise the buoyancy is against the solid (Abe 1995).
 
     The drag viscosity is set by ``params.separation_viscosity_mixture``:
-    0.0 uses the fixed single-phase liquid viscosity, matching SPIDER's
-    ``GetGravitationalHeatFlux``; 1.0 uses the rheological-transition-
-    blended mixture ``viscosity`` argument, so settling locks up through
-    the same phi_rheo transition that sets the bulk rheology.
+    0.0 uses the viscosity of the melt, ``10**log10_visc_melt`` (with
+    ``melt_viscosity = 'constant'`` it can be left out), as SPIDER's
+    ``GetGravitationalHeatFlux``; 1.0 uses the rheological-transition-blended
+    mixture ``viscosity`` argument, so settling locks up through the same
+    phi_rheo transition that sets the bulk rheology.
     """
     rho_s = eos._lookup_at_phase_boundary('density', P, 'solid')
     rho_l = eos._lookup_at_phase_boundary('density', P, 'melt')
     d = params.grain_size
-    eta_melt = 10.0**params.log10_visc_liquid
+    if log10_visc_melt is None:
+        if params.melt_viscosity != 'constant':
+            raise ValueError(
+                f'melt_viscosity = {params.melt_viscosity!r} needs log10_visc_melt at the nodes'
+            )
+        log10_visc_melt = params.log10_visc_liquid
+    eta_melt = 10.0**log10_visc_melt
     eta_l = jnp.where(params.separation_viscosity_mixture > 0.5, viscosity, eta_melt)
 
     # Porosity (volume fraction of melt) from densities. Smoothed with
@@ -914,6 +995,15 @@ def relative_velocity(
 STORED_INTERVALS = (GRID - 1) * ((GRID - 1) // 2) ** 2
 
 
+def phase_boundaries_at(
+    eos: EntropyEOS_JAX, mesh: MeshArrays, place: jax.Array
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Pressure [Pa], solidus and liquidus entropy [J/kg/K] at the node numbers ``place``; the
+    pressure is linear between the basic nodes."""
+    P = jnp.interp(place, jnp.arange(mesh.P_basic.size), mesh.P_basic)
+    return P, eos.solidus_entropy(P), eos.liquidus_entropy(P)
+
+
 def separation_law(
     eos: EntropyEOS_JAX,
     params: PhaseParams,
@@ -924,38 +1014,70 @@ def separation_law(
 
     Mirrors ``EntropyState.separation_law``: ``law(x)`` is the mass flux of the melt against the
     crystals [kg/m^2/s], positive upward, for melt fractions ``x`` in [0, 1] of shape
-    ``(m, n_faces)``. ``log10_eta_solid`` is the log10 viscosity of the solid [Pa s] at each
-    face; the configured one if None.
+    ``(m, n_faces)``; ``law(x, place)`` is that at the pressures of the node numbers ``place``.
+    ``log10_eta_solid`` is the log10 viscosity of the solid [Pa s] at each face; the configured
+    one if None.
     """
     P, gravity = mesh.P_basic[1:-1], mesh.gravity[1:-1]
-    solidus, liquidus = eos.solidus_entropy(P), eos.liquidus_entropy(P)
+    faces = P, eos.solidus_entropy(P), eos.liquidus_entropy(P)
     log10_eta = params.log10_visc_solid if log10_eta_solid is None else log10_eta_solid
 
-    def law(x):
+    def law(x, place=None):
+        P, solidus, liquidus = faces if place is None else phase_boundaries_at(eos, mesh, place)
         phase = evaluate_phase(
             eos, params, P, solidus + x * (liquidus - solidus), include_rheology=False
         )
-        eta = blend_viscosity_with_solid_jax(phase.melt_fraction, phase.smth, log10_eta, params)
-        speed = relative_velocity(eos, params, P, phase.density, x, gravity, eta)
+        log10_melt = phase.log10_visc_melt
+        eta = blend_viscosity_with_solid_jax(
+            phase.melt_fraction, phase.smth, log10_eta, log10_melt, params
+        )
+        speed = relative_velocity(eos, params, P, phase.density, x, gravity, eta, log10_melt)
         weight = phase_boundary_smoothing(x, params)
         return phase.density * x * (1.0 - x) * speed * weight
 
     return jax.vmap(law)
 
 
+def separation_heat_law(
+    eos: EntropyEOS_JAX,
+    params: PhaseParams,
+    mesh: MeshArrays,
+    log10_eta_solid: jax.Array | None = None,
+) -> Callable:
+    """Law of the heat flux of separation [W/m^2] that belongs to :func:`separation_law`."""
+    heat = heat_of_moving_melt(eos, mesh.P_basic[1:-1], params.separation_heat)
+    return heat_flux_law(separation_law(eos, params, mesh, log10_eta_solid), *heat)
+
+
+def _upwind_law(eos, params, mesh, log10_eta_solid=None) -> Callable:
+    """Flux law for the extremum at a face.
+
+    The interval heat per kg is constant at a face. Its extremum occurs at
+    the mass flux extremum, so the mass flux [kg/m²/s] sets the transport.
+    Phase heat depends on melt fraction and requires the heat flux [W/m²].
+    """
+    law = separation_law if params.separation_heat == 'interval' else separation_heat_law
+    return law(eos, params, mesh, log10_eta_solid)
+
+
+def _as_heat(transfer, params, latent_heat):
+    """Return heat flux [W/m²] with the interval heat [J/kg] applied to mass flux only."""
+    return transfer * latent_heat if params.separation_heat == 'interval' else transfer
+
+
 @jax.jit
 def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
-    """Separation flux [kg/m^2/s] at the interior faces, 0 with separation off; ``cells`` holds the
-    melt fraction below and above each face and, where the law follows the state, log10 of the
-    solid viscosity."""
+    """Flux of :func:`_upwind_law` at interior faces, zero with separation off. ``cells``
+    holds the melt fraction below and above each face, with ``params.separation_subcell`` the
+    places of the 2 values and, where the law follows the state, log10 of the solid viscosity."""
     below, above, *solid = cells
-    return jax.lax.cond(
-        params.grav_sep > 0.0,
-        lambda: face_flux(
-            separation_law(eos, params, mesh, *solid), below, above, peak, xp=jnp
-        ),
-        lambda: jnp.zeros(peak.shape),
-    )
+    places, solid = (solid[:2], solid[2:]) if params.separation_subcell else ((), solid)
+
+    def flux():
+        law = _upwind_law(eos, params, mesh, *solid)
+        return face_flux(law, below, above, peak, *places, xp=jnp)
+
+    return jax.lax.cond(params.grav_sep > 0.0, flux, lambda: jnp.zeros(peak.shape))
 
 
 _separation_flux = jax.custom_jvp(_flux_between_cells)
@@ -988,7 +1110,7 @@ def _slopes_between_cells(at, change):
 def stored_separation_law(
     eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays
 ) -> jax.Array:
-    """The separation law with the drag of the mixture, for every viscosity of the solid.
+    """The upwind flux law with the drag of the mixture, for every viscosity of the solid.
 
     The viscosity blend is linear in log10 of the solid viscosity ``eta``, so at each melt
     fraction ``x`` is ``ln(|law| / (x (1 - x))) = a + b log10(eta)`` with ``a`` and ``b`` that do
@@ -997,15 +1119,15 @@ def stored_separation_law(
     Returns
     -------
     jax.Array, shape (1025, n_faces, 2)
-        ``a`` and ``b`` for ``law`` in kg/m^2/s and ``eta`` in Pa s, at evenly spaced melt
-        fractions from 0 to 1.
+        ``a`` and ``b`` for ``eta`` in Pa s and ``law`` in W/m² for phase heat
+        or kg/m²/s for interval heat, at evenly spaced melt fractions from 0 to 1.
     """
     # the ratio has a finite limit at x = 0 and 1, taken 1e-9 inside
     x = jnp.clip(jnp.linspace(0.0, 1.0, STORED_INTERVALS + 1), 1e-9, 1.0 - 1e-9)[:, None]
     x = x * jnp.ones(mesh.area.size - 2)
 
     def log_ratio(log10_eta):
-        flux = separation_law(eos, params, mesh, jnp.full(x.shape[1], log10_eta))(x)
+        flux = _upwind_law(eos, params, mesh, jnp.full(x.shape[1], log10_eta))(x)
         return jnp.log(jnp.maximum(jnp.abs(flux) / (x * (1.0 - x)), jnp.finfo(float).tiny))
 
     at_1_pa_s = log_ratio(0.0)
@@ -1013,13 +1135,13 @@ def stored_separation_law(
 
 
 def peak_of_stored_law(stored: jax.Array, log10_eta_solid: jax.Array) -> jax.Array:
-    """Peak of the separation law for the solid viscosities ``log10_eta_solid`` [log10 Pa s].
+    """Peak of the upwind flux law for the solid viscosities ``log10_eta_solid`` [log10 Pa s].
 
     The search of :func:`aragog.separation.peak_melt_fraction` on the law of
     :func:`stored_separation_law`: the first 3 rounds take melt fractions that are stored, the
     last 2 rounds take the polynomial of degree 4 through the 5 stored values around the best
-    one (Newton's forward differences). Where the melt is denser than the solid the law is of the
-    order of 1e-13 kg/m^2/s, and its peak is not accurate.
+    one (Newton's forward differences). For dense melt with a very small
+    separation flux, the search can locate the peak less accurately.
     """
     intervals, faces = stored.shape[0] - 1, jnp.arange(stored.shape[1])
 
@@ -1052,12 +1174,12 @@ def _find_peak(
     mesh: MeshArrays,
     log10_eta_solid: jax.Array | None = None,
 ) -> jax.Array:
-    """Peak of :func:`separation_law`; 0 with separation off."""
+    """Peak of :func:`_upwind_law`; 0 with separation off."""
     n_faces = mesh.area.size - 2
     return jax.lax.cond(
         params.grav_sep > 0.0,
         lambda: peak_melt_fraction(
-            separation_law(eos, params, mesh, log10_eta_solid), n_faces, xp=jnp
+            _upwind_law(eos, params, mesh, log10_eta_solid), n_faces, xp=jnp
         ),
         lambda: jnp.zeros(n_faces),
     )
@@ -1070,7 +1192,7 @@ SEPARATION_PROGRAMS = (_find_peak, stored_separation_law, _flux_between_cells)
 def with_separation_peak(
     mesh: MeshArrays, eos: EntropyEOS_JAX, params: PhaseParams
 ) -> MeshArrays:
-    """``mesh`` with the peak of the separation law, so that 1 search serves a whole solve.
+    """``mesh`` with the peak of :func:`_upwind_law`, so that 1 search serves a whole solve.
 
     Where the law follows the state (solid rheology with the drag viscosity of the mixture) the
     mesh gets the stored law instead, and each evaluation searches its peak. Both are None with
@@ -1079,23 +1201,39 @@ def with_separation_peak(
     too narrow for the stored values), or a viscosity that can step at the peak, from a switch
     above a melt fraction of 0.5 or a smoothing so broad that the 2 sides of 0.5 differ (above
     ``MATPROP_SMOOTH_WIDTH_WARN_MAX``). ``EntropySolver`` checks that the law has 1 peak; the JAX
-    path does not, so ``params`` must hold the settings that the solver has accepted.
+    path does not, so ``params`` and ``eos`` must hold the settings and the tables that the solver
+    has accepted. Tables that leave no heat for the phase change raise ``ValueError``
+    (:func:`aragog.separation.check_moving_melt_heat`). This check reads plain values, so call the
+    function outside ``jax.jit``.
     """
 
     def with_values(peak, table):
-        return eqx.tree_at(
+        """Mark the new mesh with the heat law and the solid rheology used by the search."""
+        result = eqx.tree_at(
             lambda m: (m.separation_peak, m.separation_table),
             mesh,
             (peak, table),
             is_leaf=lambda x: x is None,
         )
 
+        # Static fields lie outside the leaves that tree_at replaces.
+        key = (params.separation_heat, params.rheology.enabled)
+        object.__setattr__(result, 'separation_peak_law', key)
+        return result
+
     mesh = with_values(None, None)
     if not params.grav_sep > 0.0:
         return mesh
+    pressure = mesh.P_basic[1:-1]
+    ends = heat_of_moving_melt(eos, pressure, params.separation_heat)
+    checked = jax.lax.stop_gradient((pressure, *ends))  # plain values also under jax.grad
+    check_moving_melt_heat(*(np.asarray(value) for value in checked))
     if params.rheology.enabled and params.separation_viscosity_mixture > 0.5:
         holds = (
-            10.0**params.log10_visc_liquid >= VISCOSITY_FLOOR
+            (
+                params.melt_viscosity != 'constant'
+                or 10.0**params.log10_visc_liquid >= VISCOSITY_FLOOR
+            )
             and params.rheology.viscosity_max_log10 <= 50.0
             and params.rheology.visc_single_threshold <= 0.5
             and params.matprop_smooth_width <= MATPROP_SMOOTH_WIDTH_WARN_MAX
@@ -1171,7 +1309,13 @@ def compute_mlt(
     """
     alpha = phase_basic.thermal_expansivity
     T = phase_basic.temperature
-    Cp = phase_basic.heat_capacity
+    Cp = (
+        phase_basic.flow_heat_capacity
+        if params.mush_buoyancy == 'local'
+        else phase_basic.heat_capacity
+    )
+    if Cp is None:
+        raise ValueError("mush_buoyancy='local' requires flow_heat_capacity on the phase state")
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
@@ -1285,6 +1429,48 @@ def _matched_surface_gradient(dSdr, half_cell, t_top_cell, phase_basic, mesh):
     return dSdr.at[-1].set(cp / t_node * (dtdr - dtdr_ad))
 
 
+def _held_lid(lid_state, shift, T, phase, params):
+    """The lid state at held numbers of ``LID_SHARED``.
+
+    Parameters
+    ----------
+    lid_state : dict
+        From :func:`~aragog.rheology_lid._compute_stagnant_lid_state_core`.
+    shift : Array, shape (7,)
+        Added to the held numbers. At 0 the state keeps its values, but its derivative by the
+        profile leaves out the path through these numbers.
+    T : Array
+        Temperature of the basic nodes [K].
+    phase : PhaseProperties
+        Properties of the basic nodes.
+    params : PhaseParams
+        Phase parameters with ``lid_base_mode = 'rheological'``.
+
+    Returns
+    -------
+    held : dict
+        The numbers of ``LID_SHARED`` and the lid mask ``w_lid``, which also follows from the
+        temperature and melt of each node.
+    shared : Array, shape (7,)
+        The numbers of ``LID_SHARED``, not held.
+    """
+    shared = jnp.stack([lid_state[name] for name in LID_SHARED])
+    held = dict(zip(LID_SHARED, jax.lax.stop_gradient(shared) + shift, strict=True))
+    _, held['w_lid'] = _interior_and_lid_weights(
+        T,
+        phase.melt_fraction,
+        phase.solidus_temperature,
+        held['dT_rh'],
+        held['T_lid_iso'],
+        held['w_active'],
+        params.rheology,
+        params.phi_rheo,
+        params.phi_width,
+        jnp,
+    )
+    return held, shared
+
+
 def compute_fluxes(
     S_stag: jax.Array,
     time: float,
@@ -1295,8 +1481,12 @@ def compute_fluxes(
     S_basic_cmb_override=None,
     dSdr_cmb_override=None,
     surface_temperature=None,
+    lid_shift=None,
 ) -> FluxOutput:
-    """Compute all heat and mass fluxes from the entropy profile.
+    """Compute the heat fluxes from the entropy profile.
+
+    Lid stress depends on a temperature contrast, so it takes the blended expansivity of the cell.
+    Thermal diffusivity uses the same heat capacity as conduction.
 
     This is the physics kernel called by the ODE RHS. It is a pure
     function: no mutation, no side effects, fully JIT-compilable.
@@ -1312,7 +1502,10 @@ def compute_fluxes(
     params : PhaseParams
         Static material parameters and transport flags.
     mesh : MeshArrays
-        Mesh geometry and transform matrices.
+        Mesh geometry and transform matrices. A stored peak or table is not used when it
+        was found for the other heat law, or with the solid rheology off where it is on now,
+        or the reverse. No other change is noticed: call :func:`with_separation_peak` again
+        after a change of the material properties, the drag law or the EOS tables.
     heating_rate : jax.Array
         Internal heating rate at staggered nodes [W/kg]
         (radionuclide + tidal, pre-computed by caller).
@@ -1331,11 +1524,15 @@ def compute_fluxes(
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
+    lid_shift : jax.Array or None
+        Shift of the held numbers of ``LID_SHARED`` in :func:`_held_lid`, only for the 'lid'
+        stress closure with ``lid_base_mode = 'rheological'``.
 
     Returns
     -------
     FluxOutput
-        Heat flux, mass flux, eddy diffusivity, heating.
+        Total, separation and mixing heat fluxes [W/m²], eddy diffusivity [m²/s],
+        heating [W/kg] and optional lid data, including the isotherm [K].
     """
     # Interpolate entropy to basic nodes and compute gradient
     S_basic = entropy_at_basic_nodes(mesh, S_stag)
@@ -1369,7 +1566,6 @@ def compute_fluxes(
     if surface_temperature is not None:
         S_basic = S_basic.at[-1].set(surface_temperature[0])
 
-    # Phase properties at basic nodes only; the fluxes need no staggered-node properties.
     phase_basic = evaluate_phase(eos, params, mesh.P_basic, S_basic)
     if surface_temperature is not None:
         t_top_cell = evaluate_phase(eos, params, mesh.P_stag[-1:], S_stag[-1:]).temperature[0]
@@ -1416,7 +1612,7 @@ def compute_fluxes(
     jcond = params.conduction * (-k * (superadiabatic + dT_dr_adiabat))
     jconv = params.convection * (rho * T * kappa_h * (-dSdr))
 
-    lid_state = None
+    lid_state = lid_shared = None
     if params.rheology.enabled:
         kappa_th_b = k / (rho * Cp_safe)
         visc_solid = 10.0**params.log10_visc_solid
@@ -1459,6 +1655,8 @@ def compute_fluxes(
                 thermal_diffusivity=kappa_th_b,
                 xp=jnp,
             )
+            if lid_shift is not None:
+                lid_state, lid_shared = _held_lid(lid_state, lid_shift, T, phase_basic, params)
             eta_eff_b = _compute_effective_viscosity_core(
                 eta_diff=eta_diff_b,
                 tau_d=lid_state['tau_d_lid'],
@@ -1470,7 +1668,11 @@ def compute_fluxes(
             )
         log10_eta_eff = jnp.log10(jnp.maximum(eta_eff_b, jnp.finfo(float).tiny))
         mu_pass2 = blend_viscosity_with_solid_jax(
-            phase_basic.melt_fraction, phase_basic.smth, log10_eta_eff, params
+            phase_basic.melt_fraction,
+            phase_basic.smth,
+            log10_eta_eff,
+            phase_basic.log10_visc_melt,
+            params,
         )
         phase_basic = phase_basic._replace(
             viscosity=mu_pass2, kinematic_viscosity=mu_pass2 / rho
@@ -1496,20 +1698,46 @@ def compute_fluxes(
     dS_stag = jnp.maximum(eos.liquidus_entropy(mesh.P_stag) - S_sol_stag, 1.0)
     gphi_stag = (S_stag - S_sol_stag) / dS_stag
     solid = (log10_eta_eff[1:-1],) if params.rheology.enabled else ()  # follows the state
-    peak = mesh.separation_peak
-    if mesh.separation_table is not None:
-        peak = peak_of_stored_law(mesh.separation_table, *solid)
+    peak, table = mesh.separation_peak, mesh.separation_table
+    key = (params.separation_heat, params.rheology.enabled)
+    if mesh.separation_peak_law not in (None, key):
+        peak = table = None  # found for another law
+    if table is not None:
+        peak = peak_of_stored_law(table, *solid)
     elif peak is None:
         peak = _find_peak(eos, params, mesh, *solid)
     melt = eos.melt_fraction(mesh.P_stag, S_stag)
     # indices, not slices: the transpose of a slice keeps the Jacobian loop from vector code
     cell_below = jnp.arange(melt.size - 1)
-    cells = [melt[cell_below], melt[cell_below + 1], *solid]
+    faces, places = (melt[cell_below], melt[cell_below + 1]), ()
+    if params.separation_subcell:
+        faces, places = face_melt_fractions(
+            melt,
+            S_stag,
+            lambda place: phase_boundaries_at(eos, mesh, place)[1:],
+            mesh.radii_basic,
+            xp=jnp,
+        )
+    cells = [*faces, *places, *solid]
+    # [W/m^2] with the phase heat, [kg/m^2/s] with the interval heat (_as_heat). The law is flat
+    # at its peak, so a peak that moves with the state adds no slope.
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
-    mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
-
-    # Add latent heat transport from mass flux
-    heat_flux = heat_flux + mass_flux * phase_basic.latent_heat
+    if params.separation_follows_temperature:
+        temperature = evaluate_phase(
+            eos, params, mesh.P_stag, S_stag, include_rheology=False
+        ).temperature
+        limited = temperature_limited_flux(
+            jgrav,
+            temperature,
+            melt,
+            eos._lookup_at_phase_boundary('temperature', mesh.P_stag, 'solid'),
+            eos._lookup_at_phase_boundary('temperature', mesh.P_stag, 'melt'),
+            xp=jnp,
+        )
+        jgrav = jnp.where(params.grav_sep > 0, limited, jgrav)
+    transfer = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
+    jgrav_heat = _as_heat(transfer, params, phase_basic.latent_heat)
+    heat_flux = heat_flux + jgrav_heat
 
     # Mixing heat flux, Bower et al. (2018) Eq. 9 with T_fus: Jmix = -kappa_c rho L dphi/dr,
     # L = T_fus dS_fus (numpy forms the product, equal to round-off), dphi/dr from cell fractions.
@@ -1522,9 +1750,10 @@ def compute_fluxes(
 
     return FluxOutput(
         heat_flux=heat_flux,
-        mass_flux=mass_flux,
+        jgrav_heat=jgrav_heat,
         eddy_diffusivity=kappa_h,
         heating=heating_rate,
         jmix_heat=jmix_heat,
         T_lid_iso=lid_state['T_lid_iso'] if lid_state is not None else None,
+        lid_shared=lid_shared,
     )

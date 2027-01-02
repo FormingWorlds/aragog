@@ -54,9 +54,14 @@ def test_a_real_jax_factory_at_another_width_is_refused():
     solver = EntropySolver.__new__(EntropySolver)
     solver.parameters = SimpleNamespace(
         energy=SimpleNamespace(
-            convective_threshold=0.0, mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT
+            convective_threshold=0.0,
+            mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT,
+            separation_subcell=False,
+            separation_heat='phase',
+            separation_follows_temperature=False,
         ),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
+        phase_mixed=SimpleNamespace(melt_viscosity='constant', mush_buoyancy='mean'),
     )
     same, _ = _factory(
         'quasi_steady', eos, PhaseParams(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT)
@@ -199,3 +204,57 @@ def test_jax_factory_can_be_disabled_after_failed_initialisation():
         solver.initialize()
     solver.set_jax_cvode_factory(None)
     assert solver._jax_cvode_factory is None
+
+
+@needs_eos
+def test_temperature_limit_factory():
+    """A plain CVODE factory can supply the temperature limit on its right-hand side, and this
+    compiled side then gives the rate of the numpy path where the limit reduces the flux."""
+    import numpy as np
+
+    from aragog.jax.phase import PhaseParams
+    from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
+    from tests import test_cmb_closure_ledger as led
+
+    solver = led._solver(0.55, end_time=1e-4, solver_method='cvode', use_jax_jacobian=True)
+    energy = solver.parameters.energy
+    energy.gravitational_separation = energy.separation_follows_temperature = True
+    energy.convection = energy.conduction = energy.mixing = False
+    solver.initialize()
+    solver.set_initial_entropy(led._profile(solver, solver.entropy_eos, 0.55))
+    eos, _, mesh, bc, *_ = led._jax_args(solver)
+    calls = []
+
+    def factory(scales, mode):
+        """Pass the current mesh and phase parameters to the compiled solver."""
+        rhs, jac, _ = build_jax_rhs_and_jacobian(
+            eos_jax=eos,
+            phase_params=PhaseParams.from_parameters(solver.parameters),
+            mesh_arrays=mesh,
+            boundary_params=bc,
+            heating_array=np.zeros(solver._n_stag),
+            scales=scales,
+            core_bc_mode=mode,
+        )
+        calls.append((rhs, scales))
+        return rhs, jac
+
+    solver.set_jax_cvode_factory(factory)
+    solver.solve()
+    heat = solver.get_state().jgrav_b.ravel()
+    [(rhs, scales)] = calls
+    assert rhs.phase_params.separation_follows_temperature is True
+    assert np.any(heat) and heat[0] == heat[-1] == 0
+
+    state = np.array(solver.solution.y[:, -1])
+    n = solver._n_stag
+    melt = np.random.default_rng(42).uniform(0.18, 0.82, n)
+    state[:n] = led._profile(solver, solver.entropy_eos, melt)
+    compiled = np.empty_like(state)
+    assert rhs(0.0, (state - scales.state_offset) / scales.state_scale, compiled) == 0
+    limited = np.array(solver.dSdt(0.0, state))[:n]
+    solver.state._separation_follows_temperature = False
+    free = np.array(solver.dSdt(0.0, state))[:n]
+    size = np.abs(limited).max()
+    np.testing.assert_allclose(compiled[:n] / scales.rhs_scale[:n], limited, atol=1e-9 * size)
+    assert np.abs(free - limited).max() > 0.1 * size

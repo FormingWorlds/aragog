@@ -21,8 +21,8 @@ same cubic, so the energy the solver books and the energy it integrates are one 
 
 from __future__ import annotations
 
-import math
 import numbers
+import sys
 
 import jax
 import jax.numpy as jnp
@@ -51,9 +51,8 @@ _GL3_X, _GL3_W = np.polynomial.legendre.leggauss(3)  # exact for the cubic piece
 
 def is_positive_number(x) -> bool:
     """True for a finite positive real number that is not a bool."""
-    return (
-        isinstance(x, numbers.Real) and not isinstance(x, bool) and math.isfinite(x) and x > 0
-    )
+    real = isinstance(x, numbers.Real) and not isinstance(x, bool)
+    return real and 0.0 < x <= sys.float_info.max
 
 
 def _clamp(x, lo, hi):

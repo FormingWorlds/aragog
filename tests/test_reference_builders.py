@@ -2,13 +2,14 @@
 ``reference/ssc_case_06_onset_law.json``, and the helpers and provenance guards of their builders.
 
 Module under test: ``tests/reference/build_cvode_call_3099.py`` (``cut_eos``, ``windows``,
-``decode``, ``load_fixture``, ``poisoned``, ``with_cell_mass``, ``commit``) and
+``decode``, ``add_fields``, ``load_fixture``, ``poisoned``, ``with_cell_mass``, ``commit``) and
 ``tests/reference/build_ssc_case_06_law.py`` (``commit``).
 """
 
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import subprocess
 from pathlib import Path
@@ -18,6 +19,7 @@ import pytest
 
 import aragog
 from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
+from aragog.jax.phase import PhaseParams
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from tests.reference import build_cvode_call_3099 as b3099
 from tests.reference import build_ssc_case_06_law as b06
@@ -130,6 +132,48 @@ def test_the_decoder_refuses_an_unknown_tag(spec):
     """A tag the encoder does not write is refused, not read as a class description."""
     with pytest.raises(ValueError, match='unknown tag'):
         b3099.decode(spec, {})
+
+
+def _phase_params(path):
+    """Stored fields of the phase parameters and the arrays of a stored call."""
+    with np.load(path, allow_pickle=False) as z:
+        spec, arrays = json.loads(str(z['spec'])), {k: z[k] for k in z.files if k != 'spec'}
+    return spec, spec['v'][1]['v'][0]['f'], arrays
+
+
+@pytest.mark.parametrize(
+    'field, default',
+    [
+        ('separation_subcell', False),
+        ('separation_follows_temperature', False),
+        ('melt_viscosity', 'constant'),
+        ('mush_buoyancy', 'mean'),
+    ],
+)
+@pytest.mark.parametrize('name', ['cvode_call_3099', 'cvode_call_126106'])
+def test_a_new_field_gets_its_default_and_changes_nothing_else(tmp_path, name, field, default):
+    """The decoder refuses a stored call without 1 of the fields of its classes. ``add_fields``
+    then gives the field its default, at its place, and keeps every array bit for bit. A field
+    without a default needs a new build."""
+    stored = Path(__file__).parent / 'reference' / f'{name}.npz'
+    old, new = tmp_path / 'old.npz', tmp_path / 'new.npz'
+    spec, fields, arrays = _phase_params(stored)
+    assert fields.pop(field) == {'t': 'py', 'v': default}
+    np.savez_compressed(old, spec=np.array(json.dumps(spec)), **arrays)
+    with pytest.raises(ValueError, match=rf"fields \['{field}'\] differ"):
+        b3099.load_fixture(old)
+    b3099.add_fields(old, new)
+    assert new.read_bytes() == stored.read_bytes()
+    value = getattr(b3099.load_fixture(new)['consts'][0], field)
+    assert type(value) is type(default) and value == default
+
+    missing = next(
+        f for f in dataclasses.fields(PhaseParams) if f.default is dataclasses.MISSING
+    )
+    del fields[missing.name]
+    np.savez_compressed(old, spec=np.array(json.dumps(spec)), **arrays)
+    with pytest.raises(ValueError, match=f'{missing.name} has no default'):
+        b3099.add_fields(old, new)
 
 
 def _git(seen, status='', head=SHA):

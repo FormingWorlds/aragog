@@ -59,6 +59,26 @@ def check_cell_thickness(mesh) -> None:
         )
 
 
+def checked_gas_pressure(value) -> float | None:
+    """Return ``gas_pressure_now`` [Pa] as a float, or None where it is not set.
+
+    Raises
+    ------
+    ValueError
+        When ``value`` is not a finite number of at least 0; a bool (a TOML ``true``) is refused.
+    """
+    if value is None:
+        return None
+    real = isinstance(value, numbers.Real) and not isinstance(value, bool)
+    try:
+        pressure = float(value) if real else math.nan
+    except OverflowError:  # an int beyond any float
+        pressure = math.inf
+    if not 0.0 <= pressure < math.inf:
+        raise ValueError(f'mesh.gas_pressure_now must be a pressure >= 0 Pa, got {value!r}')
+    return pressure
+
+
 @attrs.define
 class MeshConfig:
     """Mesh and static pressure profile parameters.
@@ -113,6 +133,12 @@ class MeshConfig:
         refinement, with an INFO log line.
         With ``cmb_cell_thickness = 0`` and ``'uniform'`` the mesh is the uniform mesh.
         ``check_cell_thickness`` gives the accepted values.
+    gas_pressure_now : float or None
+        Current surface pressure [Pa], at least 0. With ``eos_method = 2`` every pressure of
+        ``eos_file`` moves by its difference from the surface pressure of the structure solve,
+        which the last line of the file gives as ``# surface_pressure_Pa = <value>``; a file
+        without this line keeps its pressures, with a warning. None (default) keeps the
+        pressures of the file. Not used with ``eos_method = 1``.
     """
 
     outer_radius: float
@@ -131,6 +157,8 @@ class MeshConfig:
     mixing_length_constant_fraction: float = 0.25
     surface_cell_thickness: float | str = UNIFORM_CELL
     cmb_cell_thickness: float = 3000.0
+    gas_pressure_now: float | None = None
 
     def __attrs_post_init__(self):
         check_cell_thickness(self)
+        checked_gas_pressure(self.gas_pressure_now)

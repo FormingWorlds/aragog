@@ -2,7 +2,7 @@
 
 Aragog uses a *static* pressure equation of state to fix the radial pressure, density, and gravity profile of the mantle mesh on which the entropy solve runs.
 This pressure EOS is distinct from the *thermodynamic* $(P, S)$ tables that supply $T$, $\rho$, $c_p$, $\alpha$ at each radial node during the entropy evolution; the thermodynamic layer is documented in [Phase transitions](phase_transitions.md).
-The pressure layer fixes $P(r)$, $\rho(r)$, $g(r)$ once at solver setup and is not re-evaluated each RHS call.
+The pressure layer fixes $P(r)$, $\rho(r)$, $g(r)$ at solver setup and at each structure update, and is not re-evaluated each RHS call.
 
 Two configurations are available, selected by `mesh.eos_method`:
 
@@ -118,6 +118,42 @@ Column 6 gives the silicate mass over the total mass of each layer. Aragog integ
 
 **Where this is checked.** [Radiogenic power when water leaves](../Validation/cell_mass.md#the-radiogenic-power-stays-when-water-leaves).
 
+### Pressures that follow the atmosphere
+
+What happens to the pressure in the mantle when the atmosphere grows or escapes before the next structure solve?
+
+More gas lies on top of the rock and adds its weight at every depth. With `mesh.gas_pressure_now` Aragog changes the pressure of the whole mantle and keeps the structure. Rock that is pressed at constant entropy gets warmer. The rule follows from the hydrostatic balance of Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2.
+
+Three pressures in Pa give the new pressure at the radius $r$:
+
+- $P_\mathrm{file}(r)$, the pressure in the structure file,
+- $P_\mathrm{solve}$, the surface pressure of that structure solve,
+- $P_\mathrm{now}$, the current surface pressure (`gas_pressure_now`).
+
+When $P_\mathrm{now}$ differs from $P_\mathrm{solve}$, the mantle has
+
+$$
+P(r) = \max\left(P_\mathrm{file}(r) + P_\mathrm{now} - P_\mathrm{solve},\; P_\mathrm{now}\right).
+$$
+
+Every node moves by the same amount, unless it would fall below $P_\mathrm{now}$: then it takes $P_\mathrm{now}$. This happens near the surface when the last row of the file has a pressure below $P_\mathrm{solve}$. When the 2 surface pressures are equal, the pressures are those of the file.
+
+For example, gas that grows by 1 kbar (10⁸ Pa) warms molten rock at 3000 K by about 1.5 K. This holds for a thermal expansivity $\alpha = 3\times10^{-5}$ K$^{-1}$, a density $\rho = 4000$ kg/m³ and a heat capacity $c_p = 1500$ J/(kg K).
+
+#### What stays fixed when the pressure changes
+
+- **Structure.** The radii, the densities and the masses of the cells stay those of the file until the next structure solve. A real mantle also shrinks a little. The formula leaves this out, so its error grows with depth.
+- **Heat.** The entropy of each cell stays, so the rock warms along its adiabat and receives no heat. The enthalpy that the pressure adds, about $\Delta P/\rho$ per kg, is in the diagnostic [`step_dE_compression_J`](energy_diagnostics.md#state-heat-and-compression-terms), which is not part of the energy budget.
+- **Core.** A core with [`core_bc = "core_module"`](core_bc.md) keeps the pressure of the structure solve. With `"energy_balance"` the core has the temperature of the lowest mantle node, so it warms with the rock.
+
+#### Which pressures the tables must reach
+
+With `gas_pressure_now` set, every node must stay at or below the end of each table that the solver reads: temperature, density, heat capacity, adiabatic gradient and both melting curves. Otherwise Aragog stops with a `ValueError` that gives the highest pressure and the part of it that the gas added since the structure solve. A node below the first pressure of a table gets the values at that pressure. In tables from 1 bar, as PROTEUS writes them, this changes the temperature by about 0.01 K at most for rock below 4500 K.
+
+By default `gas_pressure_now` is not set, and the pressures are those of the file. PROTEUS sets it when `interior_struct.zalmoxis.gas_pressure = "follow"`. The [structure file format](../Reference/data.md#external-mesh-file-eos_method-2) shows how the file records $P_\mathrm{solve}$.
+
+**Where this is checked.** [Mantle pressure under a changing atmosphere](../Validation/gas_pressure.md).
+
 ### Interpolation and validation
 
 Aragog interpolates pressure, density and gravity onto the basic-node radii using `scipy.interpolate.PchipInterpolator` (shape-preserving cubic).
@@ -174,3 +210,4 @@ The effective density of a cell is its mass over its volume between the final ba
 For a fuller treatment of when PALEOS-driven structures matter and how the standalone vs PROTEUS-coupled paths share the same numerical core, see [Standalone usage](../How-to/usage-paths.md) and [Coupling Aragog to PROTEUS](../How-to/proteus_coupling.md).
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [arXiv:2605.03741](https://arxiv.org/abs/2605.03741).
+[^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-radius relationships for solid exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).

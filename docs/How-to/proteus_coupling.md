@@ -109,6 +109,8 @@ See the dedicated [`phi_step_cap` how-to](phi-step-cap.md) for tuning guidance.
 ## Phase-boundary step control
 
 `interior_energetics.aragog.phase_boundary_cap` sets the step limit near a phase boundary. With its default `"rate"`, a call near a phase boundary is integrated as CVODE segments (see [energy equation](../Explanations/energy_equation.md)).
+Set `phase_boundary_max_step_yr` in the same section to bound the rate estimate while melt is present and any increase between events.
+PROTEUS accepts 100 to 10000 yr and requires Aragog support for any value except the default of 100 yr.
 
 ---
 
@@ -137,7 +139,7 @@ Which heat transport processes should a coupled run have? In `[interior_energeti
 trans_conduction = true     # solid conduction
 trans_convection = true     # mixing-length convection
 trans_mixing     = false    # mixing flux of Bower et al. (2018): a 2nd count of the latent heat
-trans_grav_sep   = true     # gravitational separation flux (Δh-weighted)
+trans_grav_sep   = true     # gravitational separation flux: sinking crystals, rising melt
 heat_radiogenic  = true     # heat of the isotopes of Ruedas (2017)
 heat_tidal       = false    # off by default
 ```

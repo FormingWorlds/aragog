@@ -45,11 +45,18 @@ from aragog.rheology import (
     merge_rheology as merge_rheology,
 )
 from aragog.rheology_lid import (
+    LID_SHARED as LID_SHARED,
+)
+from aragog.rheology_lid import (
     _compute_effective_viscosity_core as _compute_effective_viscosity_core,
 )
 from aragog.rheology_lid import (
     _compute_stagnant_lid_state_core as _compute_stagnant_lid_state_core,
 )
+from aragog.rheology_lid import (
+    _interior_and_lid_weights as _interior_and_lid_weights,
+)
+from aragog.rheology_melt import MELT_VISCOSITY_DEFAULT, check_melt_viscosity
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
@@ -68,6 +75,25 @@ MATPROP_SMOOTH_WIDTH_WARN_MIN: float = 1e-3
 MATPROP_SMOOTH_WIDTH_WARN_MAX: float = 0.05
 # Smallest kept width: the JAX gradient of the blended Cp stays finite for a Cp jump up to 3.6e8.
 MATPROP_SMOOTH_WIDTH_MIN: float = 1e-300
+
+
+MUSH_BUOYANCY_DEFAULT = 'mean'
+MUSH_BUOYANCY_MODES = (MUSH_BUOYANCY_DEFAULT, 'local')
+
+
+def check_mush_buoyancy(
+    value: str, cp_blend: str = 'latent', const_properties: bool = False
+) -> None:
+    """Check the buoyancy law and its thermodynamic assumptions."""
+    if not isinstance(value, str):
+        raise TypeError(f'mush_buoyancy must be a string, got {value!r}')
+    if value not in MUSH_BUOYANCY_MODES:
+        raise ValueError(f"mush_buoyancy must be 'mean' or 'local', got {value!r}")
+    if value == 'local' and (cp_blend != 'latent' or const_properties):
+        raise ValueError(
+            "mush_buoyancy='local' requires cp_blend='latent' and const_properties=false. "
+            "Use mush_buoyancy='mean' for other properties."
+        )
 
 
 def check_matprop_smooth_width(value: float) -> None:
@@ -200,6 +226,10 @@ class MixedPhaseConfig:
         mixture, McKenzie 1984 Eq. 3.7: a factor ``1 - phi`` on the
         Blake-Kozeny-Carman and Rumpf-Gupte terms) or ``'solid'`` (against
         the solid, Abe 1995 Eq. 40, as SPIDER). Default ``'mixture'``.
+    mush_buoyancy : str
+        With ``'local'``, the flow law and adiabat use the derivative of specific volume
+        at constant pressure in the unblended mush. The default ``'mean'`` uses the
+        mean melting temperature and the density contrast of the two phases.
     cp_blend : str
         Mushy-zone Cp blending mode: ``'latent'`` (SPIDER-parity,
         latent-heat-augmented) or ``'linear'`` (linear blend of
@@ -234,6 +264,11 @@ class MixedPhaseConfig:
     const_S_ref : float
         Reference entropy [J/(kg K)] for the constant-properties
         EOS, paired with ``const_T_ref``.
+    melt_viscosity : str
+        Viscosity of the melt: ``'constant'`` (default) takes
+        ``phase_liquid.viscosity``; ``'mgsio3'`` takes the law of
+        :func:`aragog.rheology_melt.log10_melt_viscosity` at the pressure and
+        temperature of each node. The law is refused with ``const_properties``.
     """
 
     latent_heat_of_fusion: float
@@ -252,12 +287,22 @@ class MixedPhaseConfig:
         default=SEPARATION_BUOYANCY_DEFAULT,
         validator=attrs.validators.in_(SEPARATION_BUOYANCY_MODES),
     )
-    cp_blend: str = 'latent'
+    cp_blend: str = attrs.field(
+        default='latent',
+        validator=lambda inst, _attr, value: check_mush_buoyancy(
+            inst.mush_buoyancy, value, inst.const_properties
+        ),
+    )
     matprop_smooth_width: float = attrs.field(
         default=MATPROP_SMOOTH_WIDTH_DEFAULT,
         validator=lambda _inst, _attr, value: check_matprop_smooth_width(value),
     )
-    const_properties: bool = False
+    const_properties: bool = attrs.field(
+        default=False,
+        validator=lambda inst, _attr, value: check_mush_buoyancy(
+            inst.mush_buoyancy, inst.cp_blend, value
+        ),
+    )
     const_rho: float = 4000.0
     const_Cp: float = 1000.0
     const_alpha: float = 1e-5
@@ -265,3 +310,13 @@ class MixedPhaseConfig:
     const_log10visc: float = 2.0
     const_T_ref: float = 3500.0
     const_S_ref: float = 3000.0
+    melt_viscosity: str = attrs.field(
+        default=MELT_VISCOSITY_DEFAULT,
+        validator=lambda inst, _attr, value: check_melt_viscosity(value, inst.const_properties),
+    )
+    mush_buoyancy: str = attrs.field(
+        default=MUSH_BUOYANCY_DEFAULT,
+        validator=lambda inst, _attr, value: check_mush_buoyancy(
+            value, inst.cp_blend, inst.const_properties
+        ),
+    )

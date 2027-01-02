@@ -10,6 +10,8 @@ $$
 
 $S$ already contains the latent heat, so this flux carries it too. No other eddy flux is needed. The mixing flux of Bower et al. (2018)[^cite-bower2018], their Eq. 9, adds the latent heat a second time. So the latent heat counts 2 times when both fluxes are on, in full only if both have the same eddy diffusivity. The setting `energy.mixing` switches the mixing flux on or off.
 
+In mixing-length theory the [buoyancy of a parcel](mush_buoyancy.md) sets its speed for a given entropy gradient. The product of speed and mixing length sets the convective contribution to the eddy diffusivity $\kappa$.
+
 ## Symbols
 
 - $S$ is the entropy of melt plus crystals (J kg$^{-1}$ K$^{-1}$), $S_\mathrm{sol}$ that of the solid at the solidus and $S_\mathrm{liq}$ that of the melt at the liquidus. $\Delta S = S_\mathrm{liq} - S_\mathrm{sol}$ is the entropy of melting.

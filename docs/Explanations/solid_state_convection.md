@@ -278,6 +278,9 @@ $$
 \mathrm{Ra}_\text{eff} = \frac{\rho_i g_i \alpha_i (T_i - T_\text{surf}) d^3}{\kappa_i \mu_i}
 $$
 
+In a mush, the expansivity $\alpha_i$ follows [`mush_buoyancy`](mush_buoyancy.md).
+The diffusivity $\kappa_i$ uses the same heat capacity as conduction.
+
 Both $\mathrm{Ra}_\text{eff}$ and $\theta$ scale linearly with the temperature drop $\Delta T = T_i - T_\text{surf}$. The ratio $\mathrm{Ra}_\text{eff} a_\text{rh} / \theta$ is therefore proportional to $a_\text{rh} \Delta T_\text{rh}$, and the surface temperature cancels in it.
 
 **No lid, no stress.** Convection can be inactive or can reach the surface, so that no conductive lid forms ($d_\text{lid,raw} \le 1\text{ m}$ or $T_i - T_\text{surf} \le 10^{-3}\text{ K}$). A smooth weight $w_\text{lid,present}$ then takes the lid diagnostics to zero and keeps them continuous across lid onset (section 11).

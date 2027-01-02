@@ -265,7 +265,10 @@ def _derive_initial_entropy_from_config(solver) -> float | None:
     if not tables or 'temperature_solid' not in tables or 'temperature_melt' not in tables:
         return None
 
-    P_surf = float(getattr(solver.parameters.mesh, 'surface_pressure', 0.0))
+    mesh = solver.parameters.mesh
+    P_surf = float(getattr(mesh, 'surface_pressure', 0.0))
+    if getattr(mesh, 'gas_pressure_now', None) is not None:
+        P_surf = float(solver._P_basic_flat[-1])  # can differ from the pressure of the gas
     # Intersection of the two tables' entropy axes; brentq cannot
     # bracket outside both ranges.
     S_lo = max(

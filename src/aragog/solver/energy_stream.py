@@ -288,21 +288,19 @@ def outside_limits(
     return below, above
 
 
-def _cold_surface_under_lid(solver, entropy):
-    """Where the top temperature at the given entropies [J/kg/K] is below the lid base."""
+def surface_node_temperature(solver, entropy):
+    """Temperature [K] of the top basic node at the given entropies [J/kg/K]: the blend of the
+    rates, without a change of the last state."""
     from copy import copy
 
-    # Boundary 4 requires the mush base, whose temperature is the top-cell solidus.
-    # Evaluate the same temperature blend as the rates without changing the last state.
     phase = copy(solver.state.phase_basic)
-    # The lookups clip to the table; a node below it is expected here, so no range check.
-    phase._eos = copy(phase._eos)
-    phase._eos._check_entropy_range = lambda *_: None
+    if phase._eos is not None:  # the lookups clip to the table, so no range check
+        phase._eos = copy(phase._eos)
+        phase._eos._check_entropy_range = lambda *_: None
     phase.set_pressure(np.full_like(entropy, solver._P_basic_flat[-1]))
     phase.set_entropy(entropy)
     phase.update()
-    temperature = phase.temperature()
-    return np.isfinite(temperature) & (temperature <= solver._lid_T_sol)
+    return phase.temperature()
 
 
 def _outer_limit(domain, pressure, entropy, phi, kind, flux_lid=None):
@@ -321,7 +319,9 @@ def _outer_limit(domain, pressure, entropy, phi, kind, flux_lid=None):
         rows = live & cold[:, -1] & np.isfinite(entropy[:, -1])
         # The stagnant-lid stress closure reads the node even below the lid base.
         if rows.any() and not solver._lid_handover_armed():
-            cold[rows, -1] = ~_cold_surface_under_lid(solver, entropy[rows, -1])
+            # Boundary 4 requires the mush base, whose temperature is the top-cell solidus.
+            T = surface_node_temperature(solver, entropy[rows, -1])
+            cold[rows, -1] = ~(np.isfinite(T) & (T <= solver._lid_T_sol))
     bad = cold | hot | missing | ~np.isfinite(entropy)
     if not bad.any():
         return None

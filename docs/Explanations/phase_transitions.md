@@ -1,6 +1,6 @@
 # Phase transitions
 
-Aragog handles solid, liquid, and mixed (partially molten) phases through the `EntropyPhaseEvaluator`, a single phase-aware wrapper around the loaded `EntropyEOS`. The phase state at each radial node is determined by the local entropy relative to the solidus and liquidus entropies at that pressure, with smooth blending across the phase boundaries.
+At each pressure, the solidus and liquidus entropies tell us whether the rock is solid, partially molten or liquid. The `EntropyPhaseEvaluator` reads these values from the equation of state and blends the material properties across each phase boundary.
 
 ## Melt fraction
 
@@ -50,7 +50,7 @@ For each cell at $(P, S)$, the phase evaluator computes two values of each prope
 1. **Two values.** The two-phase (lever-rule) value comes from the solidus and liquidus values at that pressure. The single-phase value depends on the melt coordinate $g = (S - S_\mathrm{sol}) / (S_\mathrm{liq} - S_\mathrm{sol})$, which is not clipped:
     - Tabulated properties: the solid table in the lower half of the melting interval and below it ($g \le 0.5$), the melt table in the upper half and above it ($g > 0.5$). The table is read at the cell entropy outside the melting interval and at the solidus or liquidus entropy inside it.
     - Thermal conductivity: no table. The single-phase value is the solid or the melt conductivity, with the same switch at $g = 0.5$.
-    - Viscosity: no table. The two-phase value is the $\tanh$ form of the [rheological transition](#rheological-transition) between the solid-branch and the melt viscosity. The single-phase value is the solid-branch viscosity at or below a melt fraction of `phi_visc_single` with `enabled = true` in [`phase_solid.rheology`](../How-to/configuration.md#phase_solidrheology), or of 0.5 with `enabled = false`, and the melt viscosity (`viscosity` in [`phase_liquid`](../How-to/configuration.md#phase_liquid-and-phase_solid), the evaluator argument `viscosity_liquid`) above it. The solid-branch viscosity is the Arrhenius viscosity of the solid rheology with `enabled = true` and the `viscosity` field of [`phase_solid`](../How-to/configuration.md#phase_liquid-and-phase_solid) with `enabled = false`; in the mixing-length convection at the basic nodes, the solver blends the effective viscosity of the stress closure (`stress_closure_mode`) in place of the Arrhenius viscosity. The blend below acts on $\log_{10}$ of the viscosity.
+    - Viscosity: no table. The two-phase value is the $\tanh$ form of the [rheological transition](#rheological-transition) between the solid-branch and the melt viscosity. The single-phase value is the solid-branch viscosity at or below a melt fraction of `phi_visc_single` with `enabled = true` in [`phase_solid.rheology`](../How-to/configuration.md#phase_solidrheology), or of 0.5 with `enabled = false`, and the melt viscosity (`viscosity` in [`phase_liquid`](../How-to/configuration.md#phase_liquid-and-phase_solid), the evaluator argument `viscosity_liquid`, or the [law of the melt viscosity](melt_viscosity.md)) above it. The solid-branch viscosity is the Arrhenius viscosity of the solid rheology with `enabled = true` and the `viscosity` field of [`phase_solid`](../How-to/configuration.md#phase_liquid-and-phase_solid) with `enabled = false`; in the mixing-length convection at the basic nodes, the solver blends the effective viscosity of the stress closure (`stress_closure_mode`) in place of the Arrhenius viscosity. The blend below acts on $\log_{10}$ of the viscosity.
 2. **Blend (SPIDER `combine_matprop`).** The property is `smth*mixed + (1-smth)*single`. The weight $\mathrm{smth}$ is close to 1 inside the mushy band and close to 0 outside it, and it changes over the width `matprop_smooth_width` at the solidus and the liquidus ([width of the blend](#width-of-the-blend-at-the-solidus-and-the-liquidus)).
 
 The phase-boundary smoothing function of [Heat transport](heat_transport.md) (`phase_smoothing`, tanh or cubic Hermite) is a different weight: it acts on the gravitational-separation flux, not on the properties or the chemical-mixing flux. Its tanh form takes its width from the same `matprop_smooth_width` (0.01 when that width is 0).
@@ -103,10 +103,14 @@ and the heat capacity follows from $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ along
 
 | `cp_blend` | Formula |
 |------------|---------|
-| `"latent"` (default; SPIDER parity) | $c_p^\mathrm{mix}(P, S) = (S_\mathrm{liq}(P) - S_\mathrm{sol}(P)) / (T_\mathrm{liq}(P) - T_\mathrm{sol}(P)) \cdot T_\mathrm{mid}$ |
+| `"latent"` (default; SPIDER parity) | $c_p^\mathrm{mix}(P, S) = (S_\mathrm{liq}(P) - S_\mathrm{sol}(P)) / (T_\mathrm{liq}(P) - T_\mathrm{sol}(P)) \cdot T_\mathrm{fus}$ |
 | `"linear"` | Linear interpolation of $c_p^\mathrm{sol}$ and $c_p^\mathrm{liq}$ in $\phi$ |
 
 The latent-blend mode tracks SPIDER's internal `cp_s` to within a few percent along the mushy trajectory, while the linear blend can underestimate by up to a factor of six in the deep mushy zone.
+
+The latent heat model uses $T_\mathrm{fus}$, the mean of the solidus and liquidus temperatures.
+The [local buoyancy law](mush_buoyancy.md) uses the cell temperature instead for convection and the adiabat.
+Before the phase blend, it multiplies the expansivity of the `"mean"` law by $\rho_\mathrm{mix}^2/(\rho_\mathrm{s}\rho_\mathrm{m})$, where the subscripts denote mixture, solid and melt.
 
 ## Thermal expansivity of a single phase
 
@@ -124,7 +128,7 @@ with $\rho$ in kg m$^{-3}$, $c_p$ in J kg$^{-1}$ K$^{-1}$, $(\partial T/\partial
 
 **The `thermal_exp` files.** A table directory can also carry `thermal_exp_solid.dat` and `thermal_exp_melt.dat`. `EntropyEOS` loads them when they are present and keeps them with the other tables, but no part of the solver reads them. The consistency check of the tables (`aragog.eos.consistency`) compares them with the identity of the other tables, on tables that its caller loads. On the SPIDER test tables, at the solid and melt states of the validation case, the table values differ from the identity by up to $7.9 \times 10^{-4}$ relative.
 
-**Why it matters for a comparison with SPIDER.** SPIDER reads the `thermal_exp` tables for its single-phase expansivity. A run of Aragog and a run of SPIDER on the same tables therefore differ in $\alpha$ outside the mushy zone, and inside it within about one blend width of the solidus and the liquidus, where the single-phase value enters the blend with a weight up to $\tfrac{1}{2}$. Over the table nodes of the SPIDER test tables, relative to the identity value, the gap is up to $1.3 \times 10^{-3}$ in the solid and $7.2 \times 10^{-4}$ in the melt below 5000 K; over the melt nodes above the liquidus at higher temperatures it reaches $6.3 \times 10^{-2}$. Under `cp_blend = "latent"` the two-phase value of the mushy zone is the same in both codes.
+**Why it matters for a comparison with SPIDER.** SPIDER reads the `thermal_exp` tables for its single-phase expansivity. A run of Aragog and a run of SPIDER on the same tables therefore differ in $\alpha$ outside the mushy zone, and inside it within about one blend width of the solidus and the liquidus, where the single-phase value enters the blend with a weight up to $\tfrac{1}{2}$. Over the table nodes of the SPIDER test tables, relative to the identity value, the gap is up to $1.3 \times 10^{-3}$ in the solid and $7.2 \times 10^{-4}$ in the melt below 5000 K; over the melt nodes above the liquidus at higher temperatures it reaches $6.3 \times 10^{-2}$. The two-phase expansivity matches the SPIDER formula for `cp_blend = "latent"` with `mush_buoyancy = "mean"`.
 
 Limits:
 
@@ -135,10 +139,13 @@ Limits:
 
 ## Latent heat
 
-The latent heat of fusion enters the entropy equation in two places:
+The latent heat of fusion enters the entropy equation in three places:
 
-- The capacitance $\rho T$ multiplied by $\partial S/\partial t$ already accounts for the energy absorbed or released by melting. There is **no $c_p$ effective spike** at the solidus or liquidus in the entropy formulation, which is what makes it numerically robust through phase transitions where a $T$-form solver would see a divergent effective heat capacity.
-- The pressure-dependent latent heat $L(P)$ multiplies the gravitational-separation mass flux to give $F_\mathrm{grav} = j_\mathrm{grav}\,L(P)$. $L(P) = \tfrac{1}{2}(T_\mathrm{sol}+T_\mathrm{liq})\,(S_\mathrm{liq} - S_\mathrm{sol})$ comes from the EOS tables at each pressure, with an entropy difference of at least 1 J/kg/K. The configuration file must hold the key `latent_heat_of_fusion`, but the solver does not use it.
+- The term $\rho T\,\partial S/\partial t$ includes the energy that melting absorbs and crystallisation releases. The entropy equation needs no effective heat capacity at a phase boundary.
+- The heat of the phase change multiplies the gravitational-separation mass flux. By default it follows from the temperatures, heat capacities and entropies at the solidus and the liquidus ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
+- The mixing flux contains the heat of the whole melting interval, $L(P) = \tfrac{1}{2}(T_\mathrm{sol} + T_\mathrm{liq})(S_\mathrm{liq} - S_\mathrm{sol})$, with an entropy difference of at least 1 J kg$^{-1}$ K$^{-1}$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)). The separation flux takes it with `separation_heat = "interval"`.
+
+Both heats come from the EOS tables at each pressure. No mode uses the key `latent_heat_of_fusion`; the constant-properties mode has no phase change and no latent heat.
 
 ## Solidus and liquidus curves
 
@@ -152,10 +159,10 @@ The mantle viscosity changes dramatically (many orders of magnitude) across the 
 
 $$
 \log_{10}\eta(\phi) = \log_{10}\eta_s + (\log_{10}\eta_m - \log_{10}\eta_s)\,w(\phi),\qquad
-w(\phi) = \tfrac{1}{2}\Big[1 + \tanh\!\big((\phi - \phi_\mathrm{rheo})/\Delta_\mathrm{rheo}\big)\Big],
+w(\phi) = \tfrac{1}{2}\Big[1 + \tanh\!\big((\phi - \phi_\mathrm{rheo})/\Delta_\mathrm{rheo}\big)\Big].
 $$
 
-with `rheological_transition_melt_fraction` setting $\phi_\mathrm{rheo}$ and `rheological_transition_width` setting the blend width $\Delta_\mathrm{rheo}$. Below the transition the solid viscosity dominates and convection is sluggish; above it the melt viscosity takes over and convection becomes vigorous, which is what triggers magma-ocean convective overturn.
+Here $\eta_s$ is the viscosity of the solid and $\eta_m$ that of the melt, a constant or [a law in temperature and pressure](melt_viscosity.md). `rheological_transition_melt_fraction` sets $\phi_\mathrm{rheo}$ and `rheological_transition_width` the blend width $\Delta_\mathrm{rheo}$. Below the transition the solid viscosity dominates and convection is sluggish; above it the melt viscosity takes over and convection becomes vigorous, which is what triggers magma-ocean convective overturn.
 
 ## Constant-properties analytical mode
 

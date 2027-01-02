@@ -54,6 +54,8 @@ jobs:
         tests/test_lid_mush_base.py
         tests/test_lid_open_flux_instep.py
         tests/test_surface_lid_jax.py
+        tests/test_cvode_jax_lid_stress.py
+        tests/test_cvode_jax_melt.py
       # main-2 runs these files and main-1 every other main file, half of the main test time each by a
       # per-file sum of test times; a new file goes to main-1, so rebalance when main-1 grows
       # (command in docs/Explanations/testing.md, section Parallelization)

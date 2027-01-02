@@ -310,7 +310,7 @@ def test_segment_root_solidus_component_arms_only_for_a_subsolidus_start():
 
 class _FakeCap:
     cap, cap_T, cap_S, phi0, evals, binding_cap = 0.05, 0.0, 0.0, 0.3, 7, 'phi'
-    floor_margin = 0.0
+    cap_surface = floor_margin = melt_level_scale = 0.0
 
     def __init__(self, g):
         self.g = g
@@ -354,6 +354,18 @@ def test_segment_root_scales_a_floor_root_by_the_margin_or_the_largest_cap():
 
 
 @pytest.mark.unit
+def test_segment_root_scales_a_surface_root_by_the_surface_cap():
+    """A surface root 60 K short of its 300 K cap is at 0.2 of the cap, so it comes before the stiff
+    root at 0.3 delta and after the one at 0.1 delta, also when a cap of another unit is armed."""
+
+    class _SurfaceAndPhi(_FakeCap):
+        cap, cap_surface, binding_cap = 0.05, 300.0, 'surface'
+
+    for at, first in (([1313.0, 1500.0], 'cap'), ([1311.0, 1500.0], 'stiff')):
+        assert _roots(at, inside=False, cap=_SurfaceAndPhi(60.0)).fired(0.0, at) == first
+
+
+@pytest.mark.unit
 def test_segment_root_puts_the_step_cap_first_and_forwards_its_attributes():
     """The step cap is component 0, names 'cap' when it is at zero, and its attributes reach _solve_cvode."""
     r = _roots([1200.0, 1500.0], inside=False, cap=_FakeCap(0.0))
@@ -364,6 +376,30 @@ def test_segment_root_puts_the_step_cap_first_and_forwards_its_attributes():
     assert bare.phi0 == 0.0
     with pytest.raises(AttributeError):
         bare.not_an_attribute
+
+
+@pytest.mark.unit
+@settings(max_examples=80)
+@given(st.one_of(st.floats(), st.integers(), st.booleans(), st.text(), st.none()))
+@example(100)
+@example(10000)
+@example(1234.5)
+@example(99.999)
+@example(10000.001)
+@example('1000')
+@example(float('nan'))
+@example(float('inf'))
+def test_phase_boundary_max_step_yr_range(value):
+    """Both energy configs require a number in the closed interval [100, 10000] yr."""
+    for build in (EnergyConfig, _EnergyParameters):
+        flags = (True, True, False, False, False, False)
+        assert build(*flags).phase_boundary_max_step_yr == pytest.approx(100)
+        if isinstance(value, (int, float)) and 100 <= value <= 10000:
+            energy = build(*flags, phase_boundary_max_step_yr=value)
+            assert energy.phase_boundary_max_step_yr == value
+        else:
+            with pytest.raises(ValueError, match='phase_boundary_max_step_yr'):
+                build(*flags, phase_boundary_max_step_yr=value)
 
 
 @pytest.mark.unit
@@ -440,6 +476,52 @@ def _fake_rate(monkeypatch, s, rate):
     monkeypatch.setattr(
         s, '_compute_step_energy_integrals', lambda quad=None: dict(_ZERO_ENERGY_INTEGRALS)
     )
+
+
+@needs_cvode
+@needs_eos
+@pytest.mark.smoke
+def test_phase_boundary_max_step_yr_rejects_an_invalid_change(shared_eos):
+    """A limit outside the valid range must stop a call even after initialisation."""
+    solver = _solver(shared_eos, 'rate')
+    solver.parameters.energy.phase_boundary_max_step_yr = 5.0
+    with pytest.raises(ValueError, match='phase_boundary_max_step_yr'):
+        solver.solve()
+
+
+@needs_cvode
+@needs_eos
+@pytest.mark.smoke
+def test_phase_boundary_max_step_yr_allows_a_rise_past_100(shared_eos, monkeypatch):
+    """The rate estimate between events must permit a step longer than 100 yr."""
+    solver = _solver(
+        shared_eos, 'rate', width=0.0, end_time=8e4, phase_boundary_max_step_yr=1000
+    )
+    solidus = np.ravel(shared_eos.solidus_entropy(solver._P_stag_flat))
+    solver.set_initial_entropy(solidus + 3.0)
+
+    def cooling(t, y):
+        """A pulse decays in 1 yr, then the entropy falls by 1e-8 J/kg/K per year."""
+        return np.full_like(y, -0.00625 * np.exp(-float(np.ravel(t)[0])) - 1e-8)
+
+    _fake_rate(monkeypatch, solver, cooling)
+    solver.solve()
+    limits = solver._solution.segments
+    assert limits[0][2] == pytest.approx(80, rel=1e-5)
+    assert any(reason == 'rate' and 100 < step <= 1000 for _, reason, step in limits)
+
+
+@needs_cvode
+@needs_eos
+@pytest.mark.smoke
+@pytest.mark.parametrize('years', [100, 1000, 1234.5, 10000])
+def test_phase_boundary_max_step_yr_clips_a_slow_mushy_start(shared_eos, monkeypatch, years):
+    """A slow mushy column reaches the requested upper bound on the first segment."""
+    solver = _solver(shared_eos, 'rate', phase_boundary_max_step_yr=years)
+    _fake_rate(monkeypatch, solver, lambda t, y: np.full_like(y, -1e-8))
+    solver.solve()
+    assert solver._solution.segments[0][1] == 'start'
+    assert solver._solution.segments[0][2] == pytest.approx(years)
 
 
 @needs_cvode

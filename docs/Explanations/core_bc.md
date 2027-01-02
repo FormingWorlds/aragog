@@ -227,6 +227,8 @@ Limits:
 
 **Where this is checked.** [Critical Rayleigh number by phase](../Validation/core.md#15-critical-rayleigh-number-by-phase) on the core Validation page. A worked run of the law is in the [tutorial](../Tutorials/cmb_law_by_phase.md).
 
+**A frozen core.** This law takes the core temperature as the temperature below the layer, also when the iron at the CMB is frozen. With a `solid_creep` law a layer of solid iron lowers that temperature ([Heat flow through a frozen core](core_solid_layer.md)).
+
 ### Properties of the boundary layer
 
 The layer's conductivity, density, heat capacity, expansivity and viscosity are evaluated at the CMB pressure and the layer's mean temperature
@@ -540,7 +542,9 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `c_light`: Light-element mass fraction of the outer core (dimensionless). Default $0.0$.
 - `capacity_mode`, `legacy_rho_core`, `legacy_tfac`: `"profile"` (default) integrates the Gaussian profile; `"legacy"` uses the isothermal reservoir $\rho_\text{core} V c_p \,\mathrm{tfac}$ with the two legacy values.
 - `stratification`: Boolean flag enabling the resolved stable layer (experimental, see above). Default `false`.
-- `k_core`: Core thermal conductivity (W m$^{-1}$ K$^{-1}$), required with `stratification = true` (no default here; PROTEUS uses $130.0$).
+- `k_core`: Core thermal conductivity (W m$^{-1}$ K$^{-1}$), required with `stratification = true` and with a `solid_creep` law (no default here; PROTEUS uses $130.0$).
+- `solid_creep`: Heat law of iron that is frozen at the CMB: `"none"` (default), `"nishihara2023"` or `"constant"` ([Heat flow through a frozen core](core_solid_layer.md)). A law needs `k_core` and is refused with `stratification = true`, with the enrichment of an alloy core, with `profile_source = "paleos"` and with `capacity_mode = "legacy"`.
+- `solid_viscosity`: Viscosity of the solid iron (Pa s), positive and finite. Required with `solid_creep = "constant"`, refused with the other values.
 - `layer_base_fraction`: Base of the resolved shell as a fraction of the CMB radius. Default $0.4$.
 - `layer_cells`: Number of shell cells. Default $64$.
 - `layer_top_cell`: Width of the shell cell at the CMB (m); the cells widen geometrically downward. Default $2000$.
@@ -566,7 +570,7 @@ PROTEUS writes seven diagnostics of this budget to its output helpfile on every 
 - `core_B_rms`: the rms field strength;
 - `core_regime`: the crystallisation regime code (0 fully liquid, 1 bottom-up, 4 fully frozen; the codes 2 top-down and 3 snow mark states the solver refuses, below);
 - `core_strat_depth`: the stable layer thickness below the CMB;
-- `core_T_top`: the temperature at the top of the core (the top shell cell with a shell, else $T_\text{cmb}$).
+- `core_T_top`: the temperature at the top of the core (the top shell cell with a shell, the iron surface of a frozen core with a `solid_creep` law, else $T_\text{cmb}$).
 
 With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when the outer-core liquid is past its eutectic at any of 65 radii evenly spaced from the inner-core boundary (the centre before the onset) to the CMB.
 
@@ -582,18 +586,19 @@ The energetics of those states are not modelled. With enrichment, the liquid abo
 
 With the iron or quadratic curve, the light-element fraction of the outer core is fixed: the gravitational term uses a constant `c_light` and the iron curve a constant depression, where complete rejection of light elements by the growing inner core would raise the outer-core fraction as $c_0 M_\text{core} / M_\text{oc}$. With a gravitational term or a light-element depression in use, a call whose inner core holds more than a tenth of the core mass ($M_\text{oc} / M_\text{core} < 0.9$, where the gravitational term would be low by up to 10 percent) raises an error. With `melting_curve = "alloy"` the outer core follows the enrichment law of [light elements in the outer core](#light-elements-in-the-outer-core), and this bound does not apply ([validation](../Validation/core.md#an-alloy-core-has-no-bound-on-the-outer-core-mass)).
 
-In aragog `SolverOutput`, the per-call core energy change is recorded in `step_dE_core_J` (J), evaluating $\int \tilde{C} dT_\text{cmb}$ over the call, plus the shell's heat change with `stratification = true`; the shell temperatures (`core_T_shell`), the layer base (`core_layer_base`) and the temperature of the top shell cell (`core_T_top`) are in the output, the last two NaN without a shell, and a resumed run passes the shell back with `set_initial_shell_temperature`.
+In aragog `SolverOutput`, the per-call core energy change is recorded in `step_dE_core_J` (J), evaluating $\int \tilde{C} dT_\text{cmb}$ over the call, plus the shell's heat change with `stratification = true`; the shell temperatures (`core_T_shell`), the layer base (`core_layer_base`) and the temperature at the top of the core (`core_T_top`: the top shell cell, or the iron surface with a `solid_creep` law) are in the output, `core_layer_base` NaN without a shell and `core_T_top` NaN without a shell or a law, and a resumed run passes the shell back with `set_initial_shell_temperature`.
 
 `step_core_tol_J` (J) is a diagnostic scale of the error of `step_dE_core_J`: the error that the error control of the core temperature allows. It is an order-of-magnitude scale, not a limit.
 
 - **How it is computed.** The core temperature is integrated as its change within the call. CVODE therefore holds the local error of a step to about $\mathrm{atol} + \mathrm{rtol}\,|T_\text{cmb} - T_{\text{cmb},0}|$ (K). The scale sums this error times $\tilde{C}$ over the energy quadrature nodes after the call start, summed while CVODE steps. These nodes are every accepted step, every output point and, on a fired root, the root-search points.
+- **With a law for the solid iron.** Every call of a run with a [solid iron layer](core_solid_layer.md) has an atol of $10^{-10}$ K for the core temperature. When PROTEUS repeats a failed call with looser tolerances, it raises this value too, by up to 5 times. In a call that starts within 2 K of the melting point $T_\text{fr}$ of the core at the CMB, the core temperature is integrated as its distance to $T_\text{fr}$, and $|T_\text{cmb} - T_\text{fr}|$ replaces $|T_\text{cmb} - T_{\text{cmb},0}|$ in the scale.
 - **Size.** The scale grows with the number of nodes. A tighter `rtol` adds steps, so it can raise the scale.
 - **Why it is not a limit.** CVODE controls a norm over all states, and the CMB heat it is compared with is a trapezoid over the same nodes. The residual can therefore come near the scale or exceed it. The convergence tests bound each of the first 3 calls of a zero-flux start, and a call that crosses the inner-core onset, by twice the scale. For a stratified core, whose scale leaves out the shell, this bound is measured, not derived.
 - **Start-temperature rounding.** The per-call ledger does not book the rounding of the start temperature of the next call to the float spacing of $T_\text{cmb}$. This is at most $0.5\,\mathrm{ulp}(T_\text{cmb})\,\tilde{C}$ per call: $8.4 \times 10^{14}$ J at 4862 K for the core of the low-flux test, 0.21 of the CMB heat of its 5 yr call. It does not average out over calls that change $T_\text{cmb}$ by less than half its float spacing, because each of them starts the next call at the same temperature.
 - **Freeze-out.** The ledger splits a call at $T_\text{fr}$, but the capacity that the solver integrates jumps 1 or 2 float spacings above it. A call that crosses freeze-out therefore books that length with the liquid capacity, up to $1.7 \times 10^{15}$ J for the test cores.
 - **What it covers.** The scale covers the core temperature only, not the shell with `stratification = true`. It takes the tolerances of the call, not the tighter ones of sub-solidus rate-cap segments.
 - **When it is NaN.** It is NaN for every `core_bc` except `core_module`, after a failed call and after a call that does not advance.
-- **Floor of atol.** A requested `atol` below $10^{-8}$, 0 included, is raised to $10^{-8}$ before the scale factors of the call. The solver logs this once. A floor above 0 is needed: the change of the core temperature starts at 0, and CVODE needs a positive weight for it.
+- **Floor of atol.** A requested `atol` below $10^{-8}$, 0 included, is raised to $10^{-8}$ before the scale factors of the call. The solver logs this once. The atol of the core temperature in a run with a law for the solid iron is not raised to this floor. A floor above 0 is needed: the change of the core temperature starts at 0, and CVODE needs a positive weight for it.
 
 ## Energy conservation and core closure
 
@@ -607,7 +612,7 @@ where $\Delta E_\text{cmb} = \int A_\text{cmb}\, q\, dt$ and $\Delta E_\text{cor
 
 The solver books the core heat change of a call in 2 steps:
 
-1. It integrates the core temperature as its change over the call. The state is offset by its value at the start of the call, so the solver tolerance acts on that change, not on the absolute temperature. The shell temperatures of a stratified core are integrated in the same way.
+1. It integrates the core temperature as its change over the call, so the solver tolerance acts on that change, not on the absolute temperature. With a law for the solid iron, a call that starts within 2 K of the melting point integrates the distance to this point instead. The shell temperatures of a stratified core are integrated in the same way.
 2. It books the core heat change of a call, $\int \tilde{C}\, dT_\text{cmb}$, from this integrated change of the core temperature. It does not book it as the difference of 2 heat contents or 2 temperatures (see the note below).
 
 The integral takes one of 2 forms:

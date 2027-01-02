@@ -10,11 +10,20 @@ import attrs
 import numpy as np
 import numpy.typing as npt
 
+from aragog.config.boundary import is_finite_real
+from aragog.separation import SEPARATION_HEAT_DEFAULT, check_separation_heat
+
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
 # Minimum drive gradient and kappa_h floor band [J/kg/K/m]; single-sourced
 # here for parser.py, jax/phase.py and solver/entropy_state.py.
 CONVECTIVE_THRESHOLD_DEFAULT: float = 0.0
+
+
+def check_separation_follows_temperature(value: bool) -> None:
+    """Reject a non-Boolean choice of the temperature limit on the separation flux."""
+    if not isinstance(value, bool):
+        raise TypeError(f'separation_follows_temperature must be a bool, got {value!r}')
 
 
 def check_convective_threshold(value: float) -> None:
@@ -73,6 +82,40 @@ def check_eos_floor_margin(value: float | None) -> None:
         ok = False
     if not ok:
         raise ValueError(f'eos_floor_margin must be None or a finite number, got {value!r}')
+
+
+def check_surface_temperature_step_cap(value: float | None) -> None:
+    """Raise ``ValueError`` unless ``value`` is ``None`` or a finite number above 0."""
+    if value is not None and not (is_finite_real(value) and value > 0):
+        raise ValueError(
+            f'surface_temperature_step_cap must be None or a finite number > 0, got {value!r}'
+        )
+
+
+# Most equal melt intervals of the lowest cell that end a call; 0 turns the stops off.
+CMB_TRANSITION_LEVELS_MAX: int = 200
+
+
+def check_cmb_transition_levels(value: int) -> None:
+    """Raise ``ValueError`` unless ``value`` is the integer 0 or an integer in [2, 200]."""
+    ok = isinstance(value, numbers.Integral) and not isinstance(value, bool)
+    if not (ok and (value == 0 or 2 <= value <= CMB_TRANSITION_LEVELS_MAX)):
+        raise ValueError(
+            f'cmb_transition_levels must be 0 or an integer from 2 to '
+            f'{CMB_TRANSITION_LEVELS_MAX}, got {value!r}'
+        )
+
+
+# Default upper limit on the CVODE rate estimate while melt is present [yr].
+PHASE_BOUNDARY_MAX_STEP_YR = 100.0
+
+
+def check_phase_boundary_max_step_yr(value: float) -> None:
+    """Require a real upper limit between 100 and 10000 yr, inclusive."""
+    if not isinstance(value, numbers.Real) or not 100 <= value <= 10000:
+        raise ValueError(
+            f'phase_boundary_max_step_yr must be in [100, 10000] yr, got {value!r}'
+        )
 
 
 @attrs.define
@@ -135,11 +178,26 @@ class EnergyConfig:
         Negative settings specify constant values before the thermal floor acts.
         Default 1e-8. Zero gives the hard switch. A positive width must lie in [1e-30, 1e3]
         and requires convective_threshold 0 at configuration and state initialisation.
+    separation_heat : str
+        Heat that 1 kg of melt carries as it moves against crystals. ``'phase'`` (default): the
+        heat of the phase change at the melt fraction of the face
+        (:func:`aragog.separation.heat_of_moving_melt`). ``'interval'``: the heat that melts the
+        whole interval, which includes the warming of crystals and melt from solidus to
+        liquidus; for a comparison with SPIDER or to repeat a run made with it.
     phase_smoothing : str
         Phase-boundary smoothing of J_grav (the mixing flux has none):
         ``'tanh'`` (SPIDER parity, production default) or
         ``'cubic_hermite'`` (parameter-free fallback for residual
         EOS-mismatch cases).
+    separation_subcell : bool
+        True takes the melt fractions at the faces of J_grav from the profile inside the cells: a
+        slope in a mush, and the height of the freezing front in its cell
+        (:func:`aragog.separation.face_melt_fractions`). Default False: the cell means.
+    separation_follows_temperature : bool
+        Limit the separation flux so that it moves heat only into the colder cell: the heat
+        flux with ``separation_heat = 'phase'``, the mass flux with ``'interval'``.
+        The limit uses cell temperatures [K] and melt fractions with either choice of
+        ``separation_subcell``. False by default. Inactive without gravitational separation.
     solver_method : str
         ODE integrator: ``'cvode'`` (SUNDIALS via sundials4py,
         production default), ``'radau'`` (scipy implicit Runge-Kutta),
@@ -170,6 +228,13 @@ class EnergyConfig:
         Per-call per-cell ``|ΔS|`` cap [J/kg/K] in the native solver
         variable; same role as the temperature cap without an EOS lookup
         in the root function. ``None`` (the default) disables the cap.
+    surface_temperature_step_cap : float or None
+        Per-call cap on the change of the surface temperature, the temperature of the top basic
+        node [K], in every phase state: the call ends at the exact time where the surface has
+        cooled or warmed by it. It bounds the error of a held flux and of the line
+        ``surface_flux_slope`` over 1 call. Not on the 'gradient' core and not with
+        ``subgrid_lid``. ``None`` (the default) disables the cap; a value that is not a finite
+        number above 0 is refused.
     eos_floor_margin : float or None
         Margin m [J/kg/K] above the minimum entropy S_min of the EOS
         tables. A CVODE root (scipy: a terminal event) ends the call when
@@ -201,6 +266,14 @@ class EnergyConfig:
         entropy span of the tables; ``None`` (not in TOML) or a non-positive
         value disables it, and a bool, NaN, infinity or a value that is not
         a ``numbers.Real`` is refused.
+    cmb_transition_levels : int
+        Number n of equal melt intervals between the liquidus and the solidus of the lowest
+        mantle cell. While that cell freezes, a call ends where its melt fraction
+        ``(S - S_sol) / (S_liq - S_sol)``, at the pressure of the cell centre, reaches the next
+        level k / n below the call start, k = n to 0
+        (CVODE root; scipy: a terminal event). The call then has a shorter ``dt_actual`` and
+        ``SolverOutput.cmb_melt_level`` holds the level. Melting ends no call. 0 (the default)
+        or 2 to 200. Not used by the gradient core and by the JAX solver.
     phase_boundary_entropy_margin : float
         Proximity band [J/kg/K] within which a staggered cell counts as
         "near" a phase boundary, tightening the integrator ``max_step`` so
@@ -223,8 +296,8 @@ class EnergyConfig:
         band. ``None`` (default) means ``'rate'``. ``'fixed'`` uses 1 yr.
         ``'rate'`` uses event-driven CVODE segments with ``max_step`` set to
         0.1 of the shortest time to reach a phase boundary, clipped to
-        [1, 100] yr; with every cell at or below the solidus the upper clip is
-        infinite, and segments that start sub-solidus use rtol <= 1e-9 and
+        [1, phase_boundary_max_step_yr] yr. With every cell at or below the solidus
+        the upper clip is infinite. Segments that start sub-solidus use rtol <= 1e-9 and
         atol <= 1e-8 and end where a cell passes its solidus. Inside the stiff zone,
         or above the solidus and below the rate floor, the estimate uses the
         distance to the nearer boundary, at least 0.5 delta. The gradient core and
@@ -233,6 +306,9 @@ class EnergyConfig:
         1e-7 logs one rate-cap warning per solver. The accuracy of ``'rate'``
         against ``'fixed'`` is tabulated in the energy-equation docs and computed
         by ``tools/verification/run_phase_boundary_cap_accuracy.py``.
+    phase_boundary_max_step_yr : float
+        Upper bound in years for the rate estimate and for increases between events.
+        The default is 100 yr. Values from 100 to 10000 yr are valid.
     tidal_array : ndarray
         Tidal heating per unit mass [W/kg] at each layer.
     """
@@ -257,14 +333,23 @@ class EnergyConfig:
         ),
     )
     phase_smoothing: str = 'tanh'
+    separation_subcell: bool = False
     solver_method: str = 'cvode'
     use_jax_jacobian: bool = True
     phi_step_cap: float | None = None
     temperature_step_cap: float | None = None
     entropy_step_cap: float | None = None
+    surface_temperature_step_cap: float | None = attrs.field(
+        default=None,
+        validator=lambda _inst, _attr, value: check_surface_temperature_step_cap(value),
+    )
     eos_floor_margin: float | None = attrs.field(
         default=EOS_FLOOR_MARGIN_DEFAULT,
         validator=lambda _inst, _attr, value: check_eos_floor_margin(value),
+    )
+    cmb_transition_levels: int = attrs.field(
+        default=0,
+        validator=lambda _inst, _attr, value: check_cmb_transition_levels(value),
     )
     phase_boundary_entropy_margin: float = 200.0
     phase_boundary_cap: str | None = attrs.field(
@@ -272,3 +357,15 @@ class EnergyConfig:
         validator=attrs.validators.optional(attrs.validators.in_(('fixed', 'rate'))),
     )
     tidal_array: npt.NDArray = attrs.Factory(lambda: np.array([0.0], dtype=float))
+    phase_boundary_max_step_yr: float = attrs.field(
+        default=PHASE_BOUNDARY_MAX_STEP_YR,
+        validator=lambda _inst, _attr, value: check_phase_boundary_max_step_yr(value),
+    )
+    separation_heat: str = attrs.field(
+        default=SEPARATION_HEAT_DEFAULT,
+        validator=lambda _inst, _attr, value: check_separation_heat(value),
+    )
+    separation_follows_temperature: bool = attrs.field(
+        default=False,
+        validator=lambda _inst, _attr, value: check_separation_follows_temperature(value),
+    )

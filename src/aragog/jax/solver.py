@@ -27,6 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.constants import Stefan_Boltzmann
 
+from aragog.config.boundary import check_surface_flux_slope
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.jax.phase import (
     MeshArrays,
@@ -35,6 +36,7 @@ from aragog.jax.phase import (
     compute_fluxes,
     entropy_at_basic_nodes,
     evaluate_phase,
+    with_separation_peak,
 )
 
 # diffrax is imported lazily inside `solve_entropy` so that the rest
@@ -179,12 +181,24 @@ def check_radio_arrays(*arrays, start_time=None):
 # ---------------------------------------------------------------------------
 
 
+def _number(value):
+    """The Python number of a real scalar or 0-d array; any other value as it is."""
+    if np.ndim(value):
+        return value
+    array = np.asarray(value)
+    real = array.dtype.kind in 'iu' or jnp.issubdtype(array.dtype, jnp.floating)
+    return array.item() if real else value
+
+
 class BoundaryParams(eqx.Module):
     """Boundary condition configuration as a JAX pytree.
 
     Surface BC types:
         1 = grey-body (F = emissivity * sigma * (T^4 - T_eq^4))
-        4 = prescribed flux (from atmosphere module)
+        4 = prescribed flux (from atmosphere module); with ``surface_flux_slope`` ``s``
+            [W/m^2/K] the flux is ``outer_bc_value + s (T_node - T_ref)``, ``T_node`` the
+            temperature of the top basic node and ``T_ref`` [K] the
+            ``surface_flux_reference_temperature``
         5 = prescribed temperature: the surface node takes the entropy ``S_surf``, which sets
             the surface temperature, and the face flux is the kernel flux at the half-cell
             gradient over ``surf_dr_half``; ``outer_bc_value`` [K] is only compared with the
@@ -244,6 +258,10 @@ class BoundaryParams(eqx.Module):
     # state ends with the lid thickness [m] and energy [J/m^2].
     lid: Any
 
+    # Slope [W/m^2/K] and reference temperature [K] of the type 4 flux; None holds the flux.
+    surface_flux_slope: Any
+    surface_flux_reference_temperature: Any
+
     def __init__(
         self,
         *,
@@ -264,7 +282,12 @@ class BoundaryParams(eqx.Module):
         S_surf=None,
         surf_dr_half=0.0,
         lid=None,
+        surface_flux_slope=None,
+        surface_flux_reference_temperature=None,
     ):
+        law = (surface_flux_slope, surface_flux_reference_temperature)
+        law = tuple(_number(value) for value in law)
+        check_surface_flux_slope(*law, outer_bc_type, lid is not None)
         if outer_bc_type == 5 and not (
             S_surf is not None
             and np.isfinite(float(S_surf))
@@ -295,6 +318,9 @@ class BoundaryParams(eqx.Module):
         self.param_utbl = bool(param_utbl)
         self.param_utbl_const = jnp.asarray(param_utbl_const, dtype=jnp.float64)
         self.lid = lid
+        self.surface_flux_slope, self.surface_flux_reference_temperature = (
+            None if x is None else jnp.asarray(x, dtype=jnp.float64) for x in law
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -328,6 +354,7 @@ class RhsParts(NamedTuple):
     heat_flux: jax.Array
     phase_stag: PhaseProperties
     lid: tuple | None = None  # (V_fluid, ddelta, dE, H_f, m_lid, w) with the lid [SI]
+    lid_shared: jax.Array | None = None  # of ``FluxOutput``
 
 
 class StepPowersAux(NamedTuple):
@@ -398,6 +425,9 @@ def _apply_surface_bc(
         F_surf = F_grey
     else:  # type 4 (prescribed)
         F_surf = F_prescribed
+        if bc.surface_flux_slope is not None:
+            dT = T_interior - bc.surface_flux_reference_temperature
+            F_surf = F_surf + bc.surface_flux_slope * dT
 
     return heat_flux.at[-1].set(F_surf)
 
@@ -495,6 +525,9 @@ def _lid_apply(eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out,
     lid. ``T_node`` is the top basic node [K] of the open-part response. A handed-over lid
     (thickness 0) leaves the mesh as it is and has zero rates. For one column it
     does not evaluate ``lid_top``; under ``vmap`` the cond is a select and both branches run.
+
+    The base flux uses a temperature drop, so buoyancy takes the blended expansivity of the cell.
+    Thermal diffusivity uses the same heat capacity as conduction.
 
     Returns ``(heat_flux, top_energy_flux, top_volume, lid_terms)``.
     """
@@ -979,6 +1012,8 @@ def dSdt_core_module(
         flux; 0.0 or absent keeps ``ra_crit``.
         A stratified budget's CMB flux sees the top shell cell, and the CMB basic node rides
         on it.
+        A budget with a ``solid_layer`` puts the resistance of frozen iron in series with the
+        CMB boundary layer (``aragog.core.solid_layer``).
 
     Returns
     -------
@@ -989,9 +1024,11 @@ def dSdt_core_module(
     return _dSdt_core_module_parts(t, state_ext, args).rate
 
 
-def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsParts:
+def _dSdt_core_module_parts(
+    t: float, state_ext: jax.Array, args: tuple, lid_shift=None
+) -> RhsParts:
     """Rate, heat flux and staggered phase of ``dSdt_core_module``; ``heat_flux[0]`` is the
-    boundary-layer flux."""
+    boundary-layer flux. ``lid_shift`` goes to :func:`~aragog.jax.phase.compute_fluxes`."""
     from aragog.core.boundary_layer import cmb_boundary_layer_flux
 
     eos, params, mesh, bc, heating_static, H_radio_fn = args[:6]
@@ -1024,6 +1061,7 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
         heating,
         S_basic_cmb_override=S_basic_cmb,
         dSdr_cmb_override=dSdr_cmb,
+        lid_shift=lid_shift,
         **_surface_overrides(bc),
     )
     heat_flux = flux_out.heat_flux
@@ -1038,14 +1076,16 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
     # the layer's properties at the mean of the two temperatures (Thiriet et al. 2019).
     t_hot = jnp.maximum(t_shell[-1] if shell else t_core, 1.0)
     t_m = eos.temperature(mesh.P_basic[0], S[0])
-    s_bl = eos.entropy_at_temperature(mesh.P_basic[0], 0.5 * (t_hot + t_m))
-    bl = evaluate_phase(eos, params, mesh.P_basic[:1], jnp.reshape(s_bl, (1,)))
     # Ra_i of eq. 16 takes the interior viscosity: the bottom cell's own state, at T_m.
     interior = evaluate_phase(eos, params, mesh.P_basic[:1], S[:1])
     w_liq, law_on = 1.0 - interior.visc_solid_weight[0], phase_law > 0.0
-    heat_flux = heat_flux.at[0].set(
-        cmb_boundary_layer_flux(
-            t_hot,
+
+    def mantle_flux(t_s):
+        """Flux [W/m^2] of the mantle layer below iron with the surface temperature [K]."""
+        s_bl = eos.entropy_at_temperature(mesh.P_basic[0], 0.5 * (t_s + t_m))
+        bl = evaluate_phase(eos, params, mesh.P_basic[:1], jnp.reshape(s_bl, (1,)))
+        return cmb_boundary_layer_flux(
+            t_s,
             t_m,
             conductivity=bl.thermal_conductivity[0],
             density=bl.density[0],
@@ -1056,12 +1096,17 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
             dr_half=r_stag_0 - r_basic[0],
             ra_crit=ra_crit,
             shell_thickness=r_basic[-1] - r_basic[0],
-            shell_contrast=t_hot
+            shell_contrast=t_s
             - jnp.where(jnp.isnan(t_surf), eos.temperature(mesh.P_stag[-1], S[-1]), t_surf),
             interior_viscosity=interior.viscosity[0],
             liquid_weight=jnp.where(law_on, w_liq, jnp.nan),
         )
-    )
+
+    if (iron := core_budget.solid_layer) is None:
+        flux_cmb = mantle_flux(t_hot)
+    else:
+        _, flux_cmb = iron.surface(iron.properties(core_budget), t_hot, t_m, mantle_flux)
+    heat_flux = heat_flux.at[0].set(flux_cmb)
     # NaN is the off value of the weight: a weight that is not finite under the law gives NaN.
     heat_flux = heat_flux.at[0].set(
         jnp.where(law_on & ~jnp.isfinite(w_liq), jnp.nan, heat_flux[0])
@@ -1120,6 +1165,7 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
         heat_flux=heat_flux,
         phase_stag=phase_stag,
         lid=lid_terms,
+        lid_shared=flux_out.lid_shared,
     )
 
 
@@ -1162,7 +1208,7 @@ def solve_entropy(
     params : PhaseParams
         Material parameters.
     mesh : MeshArrays
-        Mesh geometry.
+        Mesh geometry. The peak of the separation flux is found anew for ``eos`` and ``params``.
     bc : BoundaryParams
         Boundary conditions.
     heating : jax.Array
@@ -1180,15 +1226,16 @@ def solve_entropy(
     Raises
     ------
     ValueError
-        For a type 5 setup that :func:`check_surface_temperature` refuses, and for an unknown
-        ``method``.
+        For a type 5 setup that :func:`check_surface_temperature` refuses, for tables that
+        ``with_separation_peak`` refuses, and for an unknown ``method``.
     """
+    check_surface_temperature(eos, params, mesh, bc)
+    mesh = with_separation_peak(mesh, eos, params)
+
     # Lazy import: keeps the rest of this module importable when
     # diffrax is not installed. Callers using only dSdt /
     # BoundaryParams / phase helpers do not need diffrax.
     import diffrax
-
-    check_surface_temperature(eos, params, mesh, bc)
 
     # Build a closure that captures the static args (eos, params, mesh, bc).
     # diffrax traces through `args` as a pytree, but RegularGridInterpolator

@@ -97,7 +97,9 @@ $$
 
 with the masses $m_i$ and entropies $S_i$ of the cells before the update. Cell $i$ of the new mesh is compared with cell $i$ of the old one. On a mesh whose cells keep their material, this is the compression enthalpy of that material. An update can also change the mass coordinate of a cell, for example when water leaves the mantle or when the mantle mass changes. The 2 pressures then belong to different material, and the sum is not the enthalpy change of the material.
 
-The term is for information only and is not part of the predicted energy, because the state-heat term already holds the heat that the entropy equation moves. It is zero for a static structure, where the pressures do not change, and for the first solve, which has no earlier mesh.
+The term is for information only and is not part of the predicted energy, because the state-heat term already holds the heat that the entropy equation moves. It is zero for the first solve, which has no earlier mesh, and where no pressure changes. The pressures can change while the radii and the masses stay: where they [follow the atmosphere](pressure_eos.md#pressures-that-follow-the-atmosphere), the term also holds the enthalpy that the changed gas pressure adds at fixed entropy.
+
+**Where this is checked.** [The rock warms along its adiabat](../Validation/gas_pressure.md#the-rock-warms-along-its-adiabat).
 
 ## Cumulative conservation residuals (PROTEUS helpfile)
 

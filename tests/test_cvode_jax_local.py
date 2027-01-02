@@ -9,6 +9,7 @@ gives the dense matrix for that call only.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import itertools
 import logging
@@ -23,7 +24,7 @@ from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from aragog.jax.nondim import NonDimScales  # noqa: E402
-from aragog.jax.phase import PhaseParams  # noqa: E402
+from aragog.jax.phase import PhaseParams, entropy_at_basic_nodes, evaluate_phase  # noqa: E402
 from aragog.rheology import SolidRheologyParams  # noqa: E402
 from aragog.solver import cvode_jax as cj  # noqa: E402
 from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
@@ -51,6 +52,10 @@ PHASES = {
     'convection': dict(viscosity_liquid=0.1),
     'melt drag': dict(SINKING, separation_viscosity='melt'),
     'mixture drag': dict(SINKING, separation_viscosity='mixture'),
+    # The floor keeps the rows of cells without convection far above the round-off of their terms.
+    'sub-cell faces': dict(
+        SINKING, separation_viscosity='mixture', separation_subcell=True, kappah_floor=10.0
+    ),
     'mixing': dict(SINKING, mixing=True, kappah_floor=10.0),
     'creep': dict(SINKING, mixing=True, rheology=LOCAL_CREEP),
 }
@@ -78,7 +83,7 @@ def _state_scale(mode, n):
 def _build(mode, params, n=10, heat=0.0, radio=(), **kw):
     """RHS, Jacobian and info of a factory without a lid on ``n`` cells, with the CMB flux law of
     core_module that takes the critical Rayleigh number from the top cell."""
-    mesh = make_mesh(N=n)
+    mesh = kw.pop('mesh', None) or make_mesh(N=n)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(cj, '_jacobian_form', _recorded_form)
         return cj.build_jax_rhs_and_jacobian(
@@ -126,15 +131,15 @@ def _states(mode, n=10):
     return {k: np.array([*s, *core]) / scale for k, (s, _) in _columns(n).items()}
 
 
-def _dense(mode, rhs, radio=False):
-    """``jax.jacrev`` of the nondimensional rates with the inputs of the factory of ``rhs``, as a
-    function of the state and the nondimensional time."""
+def _dense(mode, rhs, radio=False, derivative=jax.jacrev):
+    """The full ``derivative`` of the nondimensional rates with the inputs of the factory of
+    ``rhs``, as a function of the state and the nondimensional time."""
     data, consts = rhs.program_args
 
     def rates(y, t, data):
         return cj._eval_core(mode, radio, t, y, data, consts)
 
-    program = jax.jit(jax.jacrev(rates))
+    program = jax.jit(derivative(rates))
     return lambda y, t=0.5: np.asarray(program(y, t, data))
 
 
@@ -185,8 +190,9 @@ def test_the_profiles_hold_the_phases_of_their_names():
 
 
 def test_each_setting_changes_the_rates():
-    """No 2 settings of ``PHASES``, and neither heat source, give the same rates on all profiles, so
-    each case of the test against the dense matrix is a case of its own."""
+    """Between any 2 settings of ``PHASES`` and the 2 heat sources at least 1 rate changes by more
+    than 0.1 %, so each case of the test against the dense matrix is a case of its own. Rates
+    below 1e-9 of the largest one of their profile do not count."""
     cases = [(PhaseParams(**p), {}) for p in PHASES.values()]
     cases += [(cases[0][0], dict(heat=1.0)), (cases[0][0], dict(radio=_strong_radio()))]
     states, rates = np.stack([*_states('energy_balance').values()]), []
@@ -196,14 +202,16 @@ def test_each_setting_changes_the_rates():
             assert rhs(0.5, y, out) == 0
         rates.append(f)
     for a, b in itertools.combinations(rates, 2):
-        assert (np.abs(a - b).max(axis=1) / np.abs(a).max(axis=1)).max() > 1e-3
+        size = np.abs(a).clip(1e-9 * np.abs(a).max(axis=1, keepdims=True))
+        assert (np.abs(a - b) / size).max() > 1e-3
 
 
 @pytest.mark.parametrize('phase', PHASES)
 @pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
 def test_the_callback_writes_the_dense_jacobian(mode, phase):
-    """With and without separation and mixing, with both drags and with local creep, on molten,
-    mushy, solid and mixed profiles, heated by tides [W/kg] and radionuclides."""
+    """With and without separation and mixing, with both drags, with the melt fractions of the
+    profile inside the cells and with local creep, on molten, mushy, solid and mixed profiles,
+    heated by tides [W/kg] and radionuclides."""
     rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), heat=1.0, radio=_strong_radio())
     dense = _dense(mode, rhs, radio=True)
     for name, y in _states(mode).items():
@@ -213,18 +221,73 @@ def test_the_callback_writes_the_dense_jacobian(mode, phase):
     assert set(info['programs']) == {'jac'}
 
 
+@pytest.mark.parametrize('phase', ['mixing', 'sub-cell faces'])
 @pytest.mark.parametrize(
     'mode, n',
     [*[('quasi_steady', n) for n in (3, 9, 11)], ('energy_balance', 320), ('core_module', 320)],
 )
-def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n):
+def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n, phase):
     """The same without a core state, on the smallest mesh and the other remainders by 3, and on
     the 320 cells of a planet run."""
-    rhs, jac, info = _build(mode, PhaseParams(**PHASES['mixing']), n=n)
+    rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), n=n)
     dense = _dense(mode, rhs)
     for y in _states(mode, n).values():
         assert _row_error(_call(jac, y), dense(y)).max() <= TOL
     assert set(info['programs']) == {'jac'}
+
+
+def _surface_mesh():
+    """The mesh of 10 cells whose surface node takes its entropy from the upper 2 cells."""
+    mesh = make_mesh(N=10)
+    to_basic = mesh.quantity_matrix.at[-1, -2:].set(jnp.array([-0.5, 1.5]))
+    return dataclasses.replace(mesh, quantity_matrix=to_basic)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('phase', ['mixture drag', 'sub-cell faces'])
+@pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
+def test_a_surface_flux_that_follows_sets_the_rate_of_the_top_cell(mode, phase):
+    """With the slope s and the reference temperature T_ref the surface loses F + s (T - T_ref) at
+    the temperature T of its node. The rates of each profile are those of a held flux of this
+    size, over a range of T of more than 500 K, and the grouped Jacobian is the dense one. A larger
+    flux lowers the entropy of the top cell. Against a held flux F only the entries of the cells that set T change, in the row of the top cell: the
+    upper 2 cells, or the top cell alone where its entropy is above that of the cell below."""
+    mesh, params = _surface_mesh(), PhaseParams(**PHASES[phase])
+    flux, slope, T_ref = 1e5, 700.0, 1500.0
+
+    def build(value, **law):
+        # The boundary layer correction of the grey-body flux is on and must not act here
+        bc = _make_bc(mesh, 4, 1, value, param_utbl=True, param_utbl_const=1e-7, **law)
+        return _build(mode, params, bc=bc, mesh=mesh)[:2]
+
+    def rates(rhs, y):
+        out = np.zeros_like(y)
+        assert rhs(0.5, y, out) == 0
+        return out
+
+    def surface_temperature(entropy):
+        nodes = entropy_at_basic_nodes(mesh, entropy)
+        at = evaluate_phase(
+            entropy_eos_jax(), params, mesh.P_basic, nodes, include_rheology=False
+        )
+        return at.temperature[-1]
+
+    rhs, jac = build(flux, surface_flux_slope=slope, surface_flux_reference_temperature=T_ref)
+    dense, (held_rhs, held_jac) = _dense(mode, rhs), build(flux)
+    temperatures, set_by = [], set()
+    for y in _states(mode).values():
+        T, dT = jax.value_and_grad(surface_temperature)(jnp.asarray(y[:10] * S_REF))
+        held = build(flux + slope * (float(T) - T_ref))[0]
+        rate = rates(rhs, y)
+        np.testing.assert_allclose(rate, rates(held, y), rtol=1e-12)
+        assert np.sign(rate[9] - rates(held_rhs, y)[9]) == np.sign(T_ref - float(T))
+        J, held_J = _call(jac, y), _call(held_jac, y)
+        assert _row_error(J, dense(y)).max() <= TOL
+        rows, columns = np.nonzero(J != held_J)
+        assert set(rows) == {9} and columns.tolist() == np.flatnonzero(dT).tolist()
+        temperatures.append(float(T))
+        set_by.add(tuple(columns))
+    assert np.ptp(temperatures) > 500.0 and set_by == {(8, 9), (9,)}
 
 
 @pytest.mark.parametrize('law', [None, 'phase', 450.0])
@@ -307,38 +370,53 @@ def test_a_state_that_is_not_finite_keeps_the_local_form(bad, caplog):
 
 
 @functools.cache
-def _mixing_jacobian(n):
-    """Jacobian callback, info and dense reference of 1 factory with mixing on ``n`` cells, shared
-    by the tests on generated and smooth profiles."""
-    rhs, jac, info = _build('energy_balance', PhaseParams(**PHASES['mixing']), n=n)
+def _shared_jacobian(n, phase='mixing'):
+    """Jacobian callback, info and dense reference of 1 factory on ``n`` cells, shared by the tests
+    on generated and smooth profiles."""
+    rhs, jac, info = _build('energy_balance', PhaseParams(**PHASES[phase]), n=n)
     return jac, info, _dense('energy_balance', rhs)
 
 
+def test_a_rate_reads_the_second_cell_with_the_profile_inside_the_cells():
+    """The rate of a cell with a front in it reads the second cell above or below it with the
+    setting, by more than 10 % of the largest entry of its row, and not without it. So the groups
+    of the cell means would give a wrong row there."""
+    y, share = _states('energy_balance')['front'], {}
+    for phase in ('mixture drag', 'sub-cell faces'):
+        J = np.abs(_shared_jacobian(10, phase)[2](y)[:10, :10])
+        assert not np.any(np.triu(J, 3)) and not np.any(np.tril(J, -3))
+        second = [J[3, 1], J[3, 5]]  # cell 3 holds the front
+        share[phase] = max(second) / J[3].max()
+    assert share['mixture drag'] == 0.0 and share['sub-cell faces'] > 0.1
+
+
 @settings(max_examples=40, deadline=None, derandomize=True)
+@pytest.mark.parametrize('phase', ['mixing', 'sub-cell faces'])
 @given(
     melt=st.lists(st.floats(-0.4, 1.4), min_size=10, max_size=10),
     slope=st.floats(-1e-2, 1e-2),
 )
-def test_any_profile_passes_the_check(melt, slope):
+def test_any_profile_passes_the_check(phase, melt, slope):
     """Every profile between cold solid and hot melt, with any CMB slope, passes the check of the
     local form, and the matrix is finite."""
     profiles = _columns(10)
     solid, liquid = profiles['solid'][0], profiles['molten'][0]
     entropy = solid + (np.array(melt) + 0.4) / 1.8 * (liquid - solid)
-    jac, info, dense = _mixing_jacobian(10)
+    jac, info, dense = _shared_jacobian(10, phase)
     y = np.array([*entropy, slope]) / _state_scale('energy_balance', 10)
     J = _call(jac, y)
     assert _row_error(J, dense(y)).max() <= ROUGH_TOL
     assert set(info['programs']) == {'jac'} and np.isfinite(J).all()
 
 
+@pytest.mark.parametrize('phase', ['mixing', 'sub-cell faces'])
 @pytest.mark.parametrize('profile', PROFILE_TOL)
-def test_profiles_on_a_fine_mesh(profile):
+def test_profiles_on_a_fine_mesh(profile, phase):
     """Across abrupt phase changes, on the liquidus and on a ramp over all entropies of the tables,
     the rows agree within the round-off of the derivatives of the equation of state, and the
     local form stays on."""
     n = 320
-    jac, info, dense = _mixing_jacobian(n)
+    jac, info, dense = _shared_jacobian(n, phase)
     eos, pressure = entropy_eos_jax(), make_mesh(N=n).P_stag
     solidus = np.asarray(eos.solidus_entropy(pressure))
     liquidus = np.asarray(eos.liquidus_entropy(pressure))
@@ -386,8 +464,12 @@ def test_nonlocal_factory_selects_dense_before_the_first_call(case, caplog):
             core_module_q_radio=args[7],
         )
     else:
-        creep = SolidRheologyParams(enabled=True, stress_closure_mode='lid')
-        _, jac, info = _build('energy_balance', PhaseParams(rheology=creep))
+        law = SolidRheologyParams(enabled=True, stress_closure_mode='lid')
+        creep = PhaseParams(rheology=law)
+        fixed = PhaseParams(rheology=dataclasses.replace(law, lid_base_mode='fixed'))
+        assert not _build('quasi_steady', creep)[2]['local_jac']
+        assert not _build('core_module', fixed)[2]['local_jac']
+        _, jac, info = _build('energy_balance', creep)
         y = _states('energy_balance')['solid']
     assert not info['local_jac']
     before = cj._TRACE_COUNTERS['jac']

@@ -48,10 +48,11 @@ Before each solve, `AragogRunner.setup_or_update_solver` sets:
 - `equilibrium_temperature = hf_row['T_eqm']`
 - `outer_radius = hf_row['R_int']`
 - `gravitational_acceleration = hf_row['gravity']`
+- `gas_pressure_now`, the surface pressure in Pa, where the pressures [follow the atmosphere](pressure_eos.md#pressures-that-follow-the-atmosphere)
 
 The surface pressure of an Adams-Williamson mesh is set once, at the first setup of the solver, from `hf_row['P_surf']` (converted from bar to Pa); a resumed run takes it from the snapshot.
 
-`AragogRunner.run_solver` then calls `solver.solve()` and packs the achieved `dt_actual = sol.t[-1] - sol.t[0]` plus surface fluxes back into the wrapper's `Interior_t` state. The achieved `dt` may be shorter than the requested window when the SUNDIALS root function fires for `phi_step_cap`; PROTEUS's outer loop then advances `Time` by the achieved value rather than the requested one.
+`AragogRunner.run_solver` then calls `solver.solve()` and packs the achieved `dt_actual = sol.t[-1] - sol.t[0]` plus surface fluxes back into the wrapper's `Interior_t` state. The achieved `dt` may be shorter than the requested window when the SUNDIALS root function fires for `phi_step_cap` or [`surface_temperature_step_cap`](surface_flux_slope.md). PROTEUS advances `Time` by the achieved step.
 
 Solid-state mantle rheology (`[phase_solid.rheology]`), with stagnant-lid growth and temperature-dependent viscosity, is off by default in a coupled run. `interior_energetics.aragog.rheology.enabled = true` turns it on. See [Solid-state convection](solid_state_convection.md) for stagnant-lid boundary layer physics.
 
@@ -85,7 +86,7 @@ Aragog reads the current planet boundary state from `hf_row`, runs its time step
 | `R_int` | Top-of-mantle radius [m] | `mesh.outer_radius`. |
 | `R_core` | CMB radius [m] | `mesh.inner_radius`; falls back to `core_frac * R_int`. |
 | `gravity` | Surface gravity [m s$^{-2}$] | `mesh.gravitational_acceleration` when `eos_method != 2`. |
-| `P_surf` | Atmospheric pressure [bar] | `mesh.surface_pressure` (converted to Pa), at the first setup only. |
+| `P_surf` | Atmospheric pressure [bar] | `mesh.surface_pressure` at setup (converted to Pa). With `interior_struct.zalmoxis.gas_pressure = "follow"` PROTEUS also gives the current pressure in Pa as [`mesh.gas_pressure_now`](pressure_eos.md#pressures-that-follow-the-atmosphere) before each interior step. This is `P_surf` where it is positive. Before the first outgassing it is the estimate of the starting gas that the structure solve uses, and once all gas is lost it is 1 atm. |
 | `core_density`, `core_heatcap` | Core thermal properties | Energy-balance core BC; not used with `core_bc = "core_module"` ([parameters](core_bc.md#parameters)). |
 
 The initial entropy is not in this table: on the first call it follows from the `[planet]` settings ([Initial condition](model.md#initial-condition)).

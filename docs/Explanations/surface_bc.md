@@ -1,10 +1,10 @@
 # Surface boundary conditions
 
-How does the entropy solver close the heat flow at the top of the mantle?
+How does the entropy solver close the heat flow at the top of the mantle? The answer sets how fast the planet loses heat and which surface temperature the atmosphere module reads.
 
-**Short answer.** Modes 1 and 4 set the heat flux through the surface, and the surface temperature follows from the top 2 cells. Mode 5 sets the surface temperature, and the flux follows.
+**Short answer.** Modes 1 and 4 set the heat flux through the surface, and the surface temperature follows from the top 2 cells. In mode 4 the flux can also [follow the surface temperature within a call](#a-flux-that-follows-the-surface-mode-4). Mode 5 sets the surface temperature, and the flux follows from the temperature difference between the surface and the top cell.
 
-The setting `outer_boundary_condition` in `[boundary_conditions]` picks the mode. The entropy solver implements 3 modes: 1, 4 and 5. The parser also accepts mode 2, for which the NumPy path applies no surface condition (the surface face carries the flux of the gradient copied from the cell below) and the JAX path reads `outer_boundary_value` as a flux, so do not use it; mode 3 is refused. Modes 1 and 4 set the heat flux through the surface. Mode 5 sets the temperature at the surface, and the heat flux then follows from the temperature difference between the surface and the top cell. The other surface values (`outer_boundary_value`, `emissivity`, `equilibrium_temperature`, `param_utbl`) are inputs of these modes.
+The setting `outer_boundary_condition` in `[boundary_conditions]` picks the mode. The entropy solver implements 3 modes: 1, 4 and 5. The parser also accepts mode 2, for which the NumPy path applies no surface condition (the surface face carries the flux of the gradient copied from the cell below) and the JAX path reads `outer_boundary_value` as a flux, so do not use it; mode 3 is refused. The other surface values (`outer_boundary_value`, `emissivity`, `equilibrium_temperature`, `param_utbl`) are inputs of these modes.
 
 ## The three modes
 
@@ -51,6 +51,17 @@ Bower et al. (2018)[^cite-bower2018] (Eqs. 34 and 35) also take the temperature 
 
 **Where this is checked.** [Surface boundary](../Validation/surface.md#a-top-cell-of-constant-entropy-over-cooling-cells) follows the surface over cooling cells, [compares it with a coupled run](../Validation/surface.md#a-coupled-run-with-a-stable-layer) and [measures the known limit](../Validation/surface.md#a-conductive-shell-in-radiative-balance). The [tutorial](../Tutorials/surface_temperature.md#5-the-surface-temperature-in-the-flux-mode) shows the rule in 1 run.
 
+## A flux that follows the surface (mode 4)
+
+An atmosphere module gives Aragog the heat flux of one surface temperature. By default Aragog holds this flux through the whole call. The caller can change 2 things:
+
+- **How the flux changes in a call.** With `surface_flux_slope` \[W/m²/K\] and `surface_flux_reference_temperature` \[K\] the flux follows the surface temperature along a straight line.
+- **When the call ends.** `surface_temperature_step_cap` \[K\] ends the call when the surface temperature has changed by this number.
+
+[A surface flux that follows the surface temperature](surface_flux_slope.md) explains the line, which slope to give and the limits.
+
+**Where this is checked.** The last 4 cases of [Surface boundary](../Validation/surface.md#a-layer-that-goes-to-balance).
+
 ## Prescribed surface temperature (mode 5)
 
 The solver works with the specific entropy $S$ \[J/kg/K\], not with the temperature $T$ \[K\]. Mode 5 must therefore turn a prescribed temperature into an entropy and an entropy gradient at the surface node.
@@ -79,6 +90,9 @@ So the solver sets the entropy gradient at the surface node to
 $$\left.\frac{\partial S}{\partial r}\right|_s = \frac{c_p}{T_s}\left\lbrack\left.\frac{\partial T}{\partial r}\right|_s - \left(\frac{\partial T}{\partial P}\right)_S \frac{\partial P}{\partial r}\right\rbrack.$$
 
 The second term is the adiabatic gradient. $T$ and $c_p$ are taken at the surface node, whose temperature is $T_s$. The heat capacity here has the same floor of 100 J/kg/K as the conductive flux, so the identity holds term by term.
+
+In a mush, [`mush_buoyancy`](mush_buoyancy.md) affects the adiabatic gradient.
+The factor $c_p/T_s$ uses the same heat capacity as conduction.
 
 ### The surface flux
 

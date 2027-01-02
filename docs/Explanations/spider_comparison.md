@@ -2,7 +2,7 @@
 
 Aragog is a deliberate descendant of SPIDER (Bower et al. (2018)[^cite-bower2018]) and shares its formulation: a 1-D spherically symmetric finite-volume mantle with specific entropy as the prognostic variable, modified-Newton BDF time integration, and SPIDER-style two-branch tanh smoothing across phase boundaries. The two codes diverge in implementation language, in the way the Jacobian is built, in the EOS tables they consume by default, and in how they connect to the outside world.
 
-This page summarises the points of agreement and divergence and gives guidance on when to pick which code.
+This page compares the equations, material properties and boundary conditions in the 2 codes.
 
 ## Summary table
 
@@ -33,8 +33,10 @@ This page summarises the points of agreement and divergence and gives guidance o
 SPIDER's `main.c:86-95` registers `TSSUNDIALS` with a dense linear solver but does not register an analytic RHS Jacobian.
 The Newton iteration inside CVODE therefore builds the Jacobian by finite difference at every refresh, with cost $O(N)$ RHS evaluations per build for an $N$-cell mesh.
 With `use_jax_jacobian = true` and a registered factory (PROTEUS registers one for `backend = "jax"`), Aragog uses an analytic Jacobian that JAX derives from the same right-hand side.
-Without a sub-grid lid, a stratified core or the lid stress law, [3 to 5 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix and 1 more checks it.
-In the other cases JAX differentiates the rates in reverse mode.
+JAX builds the matrix in passes, each a derivative along 1 direction or of 1 number.
+For at least 3 cells, their number does not grow with $N$ where each rate depends only on a few cells.
+The same holds for the lid stress law with `core_bc = "core_module"` and `lid_base_mode = "rheological"`.
+A sub-grid lid, a stratified core and [some other options](jax_jacobian_factory.md#when-the-matrix-is-dense) need the dense matrix.
 
 Where this matters in practice is at the rheological transition.
 The mushy-band fluxes $j_\mathrm{grav}$, $F_\mathrm{mix}$, and the smoothing weight $\mathrm{smth}(\phi)$ are highly non-linear in $S$ on a narrow band around the solidus and liquidus.
@@ -79,6 +81,11 @@ They differ in 2 cases:
 
 At the same net heating and temperature, the rates $\partial S/\partial t$ of the 2 codes then differ by the ratio of the 2 masses, so a comparison of the 2 codes must use the same mass or state this difference.
 
+### Buoyancy of a mush
+
+To match the two-phase buoyancy formula in SPIDER, use the Aragog defaults `mush_buoyancy = "mean"` and `cp_blend = "latent"`.
+Aragog also offers the [local law](mush_buoyancy.md), which uses the specific volume contrast and evaluates the heat capacity for flow at the cell temperature.
+
 ### Convective threshold
 
 SPIDER switches convection on at $\partial S/\partial r = 0$ with a hard switch.
@@ -95,12 +102,19 @@ With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the
 
 ### Separation flux
 
-Both codes use the same law for the flux of melt against crystals. They evaluate it differently at the face between 2 cells:
+Both codes use the same law for the flux of melt against crystals. They evaluate it differently at the face between 2 cells, and they give the melt a different heat:
 
 - **SPIDER** (`GetGravitationalHeatFlux`, `energy.c:512-533`) takes the law at the melt fraction of the face and multiplies it by the phase-boundary weight of the cell below. The comment in its source says that this weight is "only appropriate for bottom-up crystallisation".
-- **Aragog** takes the smallest or the largest value of the law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)).
+- **Aragog** takes the smallest or the largest value of the law of the heat flux between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)).
 
 The 2 codes therefore differ at the top of a mush below clear melt. SPIDER still sends crystals down out of the clear melt, and the latent heat goes up into it. In Aragog the flux at this face is 0.
+
+The heat of 1 kg of moving melt is not the same:
+
+- **SPIDER** (`energy.c:514-518`) takes the temperature halfway between solidus and liquidus times the entropy between them, at every melt fraction. This heat melts the rock from the solidus to the liquidus, so it also contains the heat that only warms the rock.
+- **Aragog** takes the heat of the phase change alone, which depends on the melt fraction ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). For the PALEOS tables it is 0.59 to 0.62 of the heat of SPIDER at 5 GPa and 0.70 to 0.78 at 60 GPa, for melt fractions of 0.05 to 0.95.
+
+To compare the 2 codes, set `separation_heat = "interval"` in the `[energy]` section, and `separation_viscosity = "melt"` and `separation_buoyancy = "solid"` in the `[phase_mixed]` section. Aragog then has the heat, the drag and the buoyancy of SPIDER. The flux at the face stays different ([The flux between 2 cells](separation_flux.md#the-flux-between-2-cells)).
 
 ### Surface node
 

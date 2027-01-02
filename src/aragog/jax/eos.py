@@ -22,6 +22,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aragog.config.phases import MUSH_BUOYANCY_DEFAULT, check_mush_buoyancy
+from aragog.eos.mush import (
+    MIN_MUSH_CP,
+    MIN_MUSH_DENSITY,
+    MIN_MUSH_DS,
+    MIN_MUSH_DT,
+    local_buoyancy,
+)
 from aragog.eos.table_cache import read_cached_table
 
 # Enable float64 (atmodeller does the same in its __init__.py)
@@ -58,6 +66,7 @@ class PhaseState(NamedTuple):
     latent_heat: jax.Array  # [J/kg]
     solidus_temperature: jax.Array | None = None  # [K]
     temperature_slope: jax.Array | None = None  # (dT/dS)_P of the blend [K^2 kg/J]
+    flow_heat_capacity: jax.Array | None = None  # [J/kg/K]
 
 
 def _tanh_weight_jax(x: jax.Array, threshold: float, width: float) -> jax.Array:
@@ -719,6 +728,7 @@ class EntropyEOS_JAX(eqx.Module):
         k_solid: float,
         k_liquid: float,
         matprop_smooth_width: float = 0.0,
+        mush_buoyancy: str = MUSH_BUOYANCY_DEFAULT,
     ) -> PhaseState:
         """Single-pass SPIDER-parity phase evaluation (cp_blend='latent').
 
@@ -738,16 +748,20 @@ class EntropyEOS_JAX(eqx.Module):
             SPIDER's ``-matprop_smooth_width``. ``0.0`` reproduces the
             sharp ``smth=1`` inside [0,1] convention; ``0.01`` is the
             production setting.
+        mush_buoyancy : str
+            ``'mean'`` uses the mean melting temperature. ``'local'`` takes the fractional
+            volume derivative for flow and the adiabat before the phase blend.
 
         Returns
         -------
         PhaseState
             All blended properties and shared intermediates.
         """
+        check_mush_buoyancy(mush_buoyancy)
         # ── Step 1: phase boundaries (computed ONCE) ────────────────
         S_sol = self.solidus_entropy(P)
         S_liq = self.liquidus_entropy(P)
-        dS_phase = jnp.maximum(S_liq - S_sol, 1e-10)
+        dS_phase = jnp.maximum(S_liq - S_sol, MIN_MUSH_DS)
         gphi = (S - S_sol) / dS_phase
 
         # smth: SPIDER util.c:get_smoothing; the width is static, so tracing takes the branch.
@@ -777,16 +791,16 @@ class EntropyEOS_JAX(eqx.Module):
         rho_liq = self._lookup_at_phase_boundary('density', P, 'melt')
 
         # ── Step 3: intermediate two-phase ('mixed') properties ─────
-        dT_phase = jnp.maximum(T_liq - T_sol, 1e-10)
+        dT_phase = jnp.maximum(T_liq - T_sol, MIN_MUSH_DT)
         T_avg = T_sol + 0.5 * dT_phase
 
         # T: linear blend
         T_mixed = phi_arr * T_liq + (1.0 - phi_arr) * T_sol
 
         # rho: harmonic mean
-        inv_rho_mixed = phi_arr / jnp.maximum(rho_liq, 1.0) + (1.0 - phi_arr) / jnp.maximum(
-            rho_sol, 1.0
-        )
+        inv_rho_mixed = phi_arr / jnp.maximum(rho_liq, MIN_MUSH_DENSITY) + (
+            1.0 - phi_arr
+        ) / jnp.maximum(rho_sol, MIN_MUSH_DENSITY)
         rho_mixed = 1.0 / jnp.maximum(inv_rho_mixed, 1e-30)
 
         # alpha and Cp: latent-heat-augmented (SPIDER eos_composite.c:227-246).
@@ -796,12 +810,28 @@ class EntropyEOS_JAX(eqx.Module):
         # the eutectic). MgSiO3 production runs are always well above
         # this floor; a triggering EOS is the signal that the upstream
         # property tables need clipping, not Aragog's runtime.
-        alpha_mixed = (rho_sol - rho_liq) / dT_phase / jnp.maximum(rho_mixed, 1.0)
-        Cp_mixed = jnp.maximum((S_liq - S_sol) / dT_phase * T_avg, 100.0)
+        alpha_mixed = (rho_sol - rho_liq) / dT_phase / jnp.maximum(rho_mixed, MIN_MUSH_DENSITY)
+        Cp_mixed = jnp.maximum((S_liq - S_sol) / dT_phase * T_avg, MIN_MUSH_CP)
+
+        cp_flow = Cp_mixed
+        if mush_buoyancy == 'local':
+            alpha_mixed, cp_flow = local_buoyancy(
+                alpha_mixed,
+                T_mixed,
+                rho_mixed,
+                rho_sol,
+                rho_liq,
+                S_liq - S_sol,
+                T_liq - T_sol,
+                weight=smth,
+                xp=jnp,
+            )
 
         # dTdPs: analytical from intermediates
         dTdPs_mixed = (
-            alpha_mixed * T_mixed / (jnp.maximum(rho_mixed, 1.0) * jnp.maximum(Cp_mixed, 100.0))
+            alpha_mixed
+            * T_mixed
+            / (jnp.maximum(rho_mixed, MIN_MUSH_DENSITY) * jnp.maximum(cp_flow, MIN_MUSH_CP))
         )
 
         # cond: linear blend
@@ -845,6 +875,9 @@ class EntropyEOS_JAX(eqx.Module):
         )
         density = _blend(rho_mixed, rho_single)
         heat_capacity = _blend(Cp_mixed, Cp_single)
+        flow_heat_capacity = (
+            _blend(cp_flow, Cp_single) if mush_buoyancy == 'local' else heat_capacity
+        )
         alpha_raw = _blend(alpha_mixed, alpha_single)
         dTdPs_val = _blend(dTdPs_mixed, dTdPs_single)
         thermal_conductivity = _blend(cond_mixed, cond_single)
@@ -866,6 +899,7 @@ class EntropyEOS_JAX(eqx.Module):
             temperature=jnp.where(finite_S, temperature, jnp.nan),
             density=jnp.where(finite_S, density, jnp.nan),
             heat_capacity=jnp.where(finite_S, heat_capacity, jnp.nan),
+            flow_heat_capacity=jnp.where(finite_S, flow_heat_capacity, jnp.nan),
             thermal_expansivity=jnp.where(finite_S, thermal_expansivity, jnp.nan),
             dTdPs=jnp.where(finite_S, dTdPs_val, jnp.nan),
             thermal_conductivity=jnp.where(finite_S, thermal_conductivity, jnp.nan),

@@ -9,7 +9,17 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
-The page has 6 groups of checks: the [Jacobian of the mantle rates](#the-jacobian-of-the-mantle-rates), the [local entropy limits](#local-entropy-limits) of the equation of state, the [solver and conservation tests](#test-categories), the [phase-boundary rate controller](#phase-boundary-rate-controller-verification), the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+The page has 8 groups of checks:
+
+- the [Jacobian of the mantle rates](#the-jacobian-of-the-mantle-rates),
+- the [Jacobian with the lid stress law](#the-jacobian-with-the-lid-stress-law),
+- the [local entropy limits](#local-entropy-limits) of the equation of state,
+- the [solver and conservation tests](#test-categories),
+- the [phase-boundary rate controller](#phase-boundary-rate-controller-verification),
+- the [melt levels of the lowest cell](#times-of-the-melt-levels-of-the-lowest-cell),
+- the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and
+- the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+
 A case that opens with **Why this check exists.** also states what it tests, how we know the right answer, and why it matters.
 Its box "Test details" gives the reference, the tolerance, the test id, and the test command.
 
@@ -53,6 +63,47 @@ All filled symbols must lie on or to the left of the dashed line.
     - Tolerance: $10^{-12}$ of the largest absolute reference entry in each row. A zero row must match exactly.
     - Test id: `tests/test_cvode_jax_local.py::test_grouped_mantle_rates_against_reverse_mode`.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_local.py -m reference_pinned --validation-plots`.
+
+## The Jacobian with the lid stress law
+
+**Why this check exists.** A cold, stiff layer, the lid, can form at the top of a solid mantle, and its [stress law](../Explanations/jax_jacobian_factory.md#the-lid-stress-law) ties every rate to the whole mantle through 7 numbers.
+With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, Aragog builds the Jacobian from 2 terms: the effect of the few states that a rate uses directly, and the effect of the 7 numbers.
+If a term misses a dependence, CVODE gets a wrong matrix.
+
+**What it tests.** The test compares this grouped matrix with a reference matrix on a mesh of 80 cells with the `core_module` core boundary.
+Melt separates from the crystals and mixes with them, and the lid yields at a low stress.
+It uses the 6 entropy profiles of the case above and 2 profiles with a cold top:
+
+- `yielding`: a solid mantle that convects below a cold lid, and this lid yields.
+- `hot`: a lid on a partly molten mantle.
+
+The heat sources are off in this case; a second test on 10 cells has them on.
+
+**How we know the right answer.** Forward differentiation of the same rates by 1 state at a time gives each column of the matrix without groups and without the split into 2 terms.
+Both calculations share the same physical laws.
+
+**Why it matters.** A wrong derivative can slow the Newton iteration.
+With the JAX functions, `core_module` runs with the lid stress law and `lid_base_mode = "rheological"` use this matrix, unless a mesh of fewer than 3 cells, a sub-grid lid or a stratified core selects the dense one.
+
+![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian.svg#only-light)
+![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian_dark.svg#only-dark)
+
+**How to read the plot.** Each row of the plot represents one entropy profile.
+Filled symbols show the grouped matrix.
+Hollow symbols show the matrix without the effect of the 7 numbers.
+For each row of the matrix, the test divides the largest error by the largest absolute reference entry of that row.
+The horizontal axis is the largest of these ratios over all rows, without a unit.
+An error below $10^{-10}$ is drawn at $10^{-10}$.
+All filled symbols must lie on or to the left of the dashed line, the limit of $10^{-9}$.
+A hollow symbol far to the right shows that the 7 numbers matter for this profile, and the test requires more than 0.1 for `yielding`.
+They have almost no effect in `molten` and `front`, whose interior has the viscosity of the melt, and in `solid`, where the law gives the convection almost no weight.
+
+??? info "Test details"
+    - Reference: the full forward derivative of the nondimensional rates, computed with `jax.jacfwd`.
+    - Tolerance: $10^{-9}$ of the largest absolute reference entry in each row. A zero row must match exactly.
+    - Test id: `tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative`.
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -m reference_pinned --validation-plots`.
+    - Test with heat sources: `tests/test_cvode_jax_lid_stress.py::test_internal_heating_keeps_the_full_jacobian` has the same reference and tolerance on 10 cells, with tidal and radiogenic heating of about $10^{-11}$ W/kg each. Its command is `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -k internal_heating`.
 
 ## Local entropy limits
 
@@ -305,6 +356,9 @@ The solver tests assert the following physical invariants:
 
 This section verifies the event-driven phase-boundary rate controller (`phase_boundary_cap = "rate"`).
 The controller regulates time steps in the CVODE solver near phase boundaries (solidus and liquidus) and during solid mantle cooling.
+The accuracy cases use the default upper bound of 100 yr for `energy.phase_boundary_max_step_yr`.
+The error bounds below apply only to that value.
+
 We verify the temperature accuracy of rate segmentation against a high-resolution reference ($1\text{ yr}$ steps at rtol $10^{-10}$): the bound is $2 \times 10^{-4}\text{ K}$ for the 4 accuracy cases and $1.3 \times 10^{-4}\text{ K}$ for the later cases that compare with this reference.
 Tolerances in this section are given as the relative tolerance rtol.
 The solver keeps the absolute tolerance atol at $10^{-8}$ or above, in the unit of each state entry.
@@ -724,6 +778,45 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
     - Config: `tools/verification/data/v5b_aragog_calliope.toml`; its header records the PROTEUS commit of the case and the Aragog commit of the second run
     - Command: `python tools/verification/run_v5b_proteus.py --output-dir RUN` with this Aragog, `--reference --output-dir REF` for the reference, `--s0-eps=1e-12 --output-dir RUN_P` and `--s0-eps=-1e-12 --output-dir RUN_M` for the floor; the same runs `MAIN`, `MAIN_P` and `MAIN_M` with the Aragog commit of the config header; then `python tools/verification/compare_v5_runs.py --case v5b RUN MAIN --reference REF --floor RUN_P RUN_M MAIN_P MAIN_M`
 
+
+## Times of the melt levels of the lowest cell
+
+**Why this check exists.** With `cmb_transition_levels` a call must end when the lowest cell reaches a [melt level](../Explanations/phi_step_cap_rationale.md#melt-levels-of-the-lowest-cell).
+A level at the wrong pressure, a skipped level or a late stop would give a wrong history of the freezing base of the mantle.
+
+**What it tests.** The lowest cell of an 8-node mantle loses a constant power per mass, $H$, and no heat flows between the cells.
+The cell starts above its liquidus, at a melt fraction of 1.03 on the scale that is linear in entropy.
+33 calls follow each other, and each starts from the end of the one before.
+They must end at the 33 levels from 1 (liquidus) to 0 (solidus), in this order.
+
+**How we know the right answer.** The pressure of the cell is fixed and $H$ is its only heat term, so $T\,\mathrm{d}S/\mathrm{d}t = -H$.
+The cell therefore reaches the entropy $S$ at
+
+$$
+t = \frac{1}{H} \int_{S}^{S_\mathrm{start}} T(P, S')\,\mathrm{d}S'.
+$$
+
+The test computes this integral from the temperature table, without the solver.
+
+**Why it matters.** The levels decide at which times a run gives a state while the base of its mantle freezes.
+In a run with heat flow out of the core, these states show how that heat flow changes during the freezing.
+Here the cooling of the lowest cell is prescribed, so the check tests the times alone.
+
+![Melt fraction of the lowest cell against time at the end of each call, with the closed form, and the relative error of the times](../assets/validation/cmb_transition_levels.svg#only-light){ width="70%" }
+![Melt fraction of the lowest cell against time at the end of each call, with the closed form, and the relative error of the times](../assets/validation/cmb_transition_levels_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** The upper panel shows the melt fraction of the lowest cell against time in years.
+The line is the integral, and each point is the end of 1 call.
+A pass has 1 point per level, on the line.
+The lower panel shows the relative error of each time.
+All points must lie below the dashed line.
+The error is largest at the first level, the liquidus: the solver blends the properties of melt and mush there (`matprop_smooth_width`), and the integral does not.
+
+??? info "Test details"
+    - Reference: $t = \int T\,\mathrm{d}S / H$ with the trapezoid rule on 40001 entropies of the temperature table.
+    - Tolerance: $10^{-3}$ relative in time (observed: $1.4 \times 10^{-4}$ at the liquidus, below $2 \times 10^{-5}$ at every other level) and $10^{-6}$ in melt fraction. A constant temperature misses the times by more than $3 \times 10^{-3}$.
+    - Test id: `tests/test_cmb_transition_levels_solve.py::test_the_times_of_the_levels_against_the_closed_form`
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cmb_transition_levels_solve.py -k closed_form --validation-plots`
 
 ## The switch at zero entropy gradient
 

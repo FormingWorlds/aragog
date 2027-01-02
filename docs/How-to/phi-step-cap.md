@@ -1,6 +1,6 @@
 # Capping melt-fraction steps with `phi_step_cap`
 
-The `energy.phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$ and in the melt fraction of each cell. It is implemented as a SUNDIALS root function that stops the integrator where the larger of these changes first reaches the cap. Use it when the rheological transition is being traversed quickly enough that the integrator's adaptive step would otherwise overshoot a physically meaningful melt-fraction excursion in a single call.
+The `energy.phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$ and in the melt fraction of each cell. It is implemented as a SUNDIALS root function that stops the integrator where the larger of these changes first reaches the cap. Use it when the rheological transition is being traversed quickly enough that the integrator's adaptive step would otherwise overshoot a physically meaningful melt-fraction excursion in a single call. The last example uses a second stop, `energy.cmb_transition_levels`, which ends a call at set melt fractions of the lowest mantle cell.
 
 ## When to enable it
 
@@ -43,10 +43,11 @@ When the cap fires, the solver logs an INFO line with the firing time and, on th
 - With `phi_step_cap = 0.05` and loose tolerances (`atol = rtol = 1e-5`), CVODE may take a step that passes over a short crossing, so that the cap does not fire. Use `rtol` and `atol` of `1e-8` for cap-driven runs (a smaller `atol` is raised to `1e-8`).
 - In a call that starts far above the liquidus the cap is not registered, so the value has no effect in that call, also when the mantle reaches the melting interval before the call ends. On a fully solid mantle the cap is registered, but it does not fire while the mantle cools, because the melt fraction stays 0.
 - Under the PROTEUS retry ladder, if `solve()` returns a partial trajectory because the cap fired, the PROTEUS wrapper accepts that as a successful step and continues. The cap is not a failure mode.
+- The cap does not limit the change of the surface temperature. For this, see [the limit on the change of the surface temperature](../Explanations/surface_flux_slope.md#the-limit-on-the-change-of-the-surface-temperature).
 
 ## Runnable example: cooling through the solidus with `phase_boundary_cap = 'rate'`
 
-In addition to `phi_step_cap`, `energy.phase_boundary_cap = 'rate'` (the default) segments CVODE steps as cells cross the liquidus and solidus and relaxes the $100\ \mathrm{yr}$ step ceiling in a segment that starts with every cell at or below the solidus, until a cell passes its solidus (see [Why `phi_step_cap` is a SUNDIALS root function](../Explanations/phi_step_cap_rationale.md#how-phase_boundary_cap-rate-segments-steps-through-the-solidus)).
+In addition to `phi_step_cap`, `energy.phase_boundary_cap = 'rate'` (the default) segments CVODE steps as cells cross the liquidus and solidus and relaxes the step ceiling (100 yr by default) in a segment that starts with every cell at or below the solidus, until a cell passes its solidus (see [Why `phi_step_cap` is a SUNDIALS root function](../Explanations/phi_step_cap_rationale.md#how-phase_boundary_cap-rate-segments-steps-through-the-solidus)).
 
 The script below initializes a 12-node Earth-sized mantle from `src/aragog/cfg/abe_solid.toml` on the SPIDER phase-boundary lookup tables (`ARAGOG_TEST_EOS_DIR`), sets the initial entropy uniformly to $S_{\mathrm{sol}}[-1] + 5.0\ \mathrm{J\,kg^{-1}\,K^{-1}}$ ($880.54\ \mathrm{J\,kg^{-1}\,K^{-1}}$, so the outermost cell starts $5.0\ \mathrm{J\,kg^{-1}\,K^{-1}}$ above its solidus $875.54\ \mathrm{J\,kg^{-1}\,K^{-1}}$ while deeper cells are already below their solidus up to $1364.69\ \mathrm{J\,kg^{-1}\,K^{-1}}$), and integrates for $200\ \mathrm{kyr}$ under a prescribed surface heat flux of $200.0\ \mathrm{W\,m^{-2}}$:
 
@@ -79,6 +80,7 @@ params.energy = dataclasses.replace(
     params.energy,
     solver_method='cvode',
     phase_boundary_cap='rate',
+    phase_boundary_max_step_yr=100.0,
     phi_step_cap=None,
     convective_threshold=0.0,
     radionuclides=False,
@@ -97,6 +99,10 @@ print(f'status={state.status}, steps={sol.get("cvode_nst")}, segments={len(sol.s
 print(f'first_cap={sol.segments[0][2]:.1f} yr, second_cap={sol.segments[1][2]:.2f} yr, final_cap={sol.segments[-1][2]}')
 print(f'S_end in [{state.S_final.min():.2f}, {state.S_final.max():.2f}] J/(kg K), T_end in [{state.T_stag.min():.2f}, {state.T_stag.max():.2f}] K')
 ```
+
+Set `phase_boundary_max_step_yr=1000.0` to allow longer steps. The first limit rises from 100 to 209.3 yr and the step count falls from 848 to 839.
+The final temperature ranges agree to the 2 decimal places that the example prints. This comparison checks the effect on the step size. It does not measure the error against a reference solution.
+In PROTEUS, set the same key under `[interior_energetics.aragog]`.
 
 The public `SolverOutput` returned by `solver.get_state()` exposes the final physical state (`status`, `S_final`, `T_stag`, `phi_stag`, `P_stag`), while no dedicated accessor exists on `SolverOutput` for the per-segment root records (`segments`) or cumulative CVODE step count (`cvode_nst`), which are read from the public `solver.solution` `OptimizeResult` property.
 The script sets `matprop_smooth_width = 0`, so the stiff zone around each boundary has its smallest half-width, $\delta = 10\ \mathrm{J\,kg^{-1}\,K^{-1}}$.
@@ -130,6 +136,74 @@ The [validation case](../Validation/numerics.md#steps-after-a-sudden-change-of-t
  1600.0 yr  rate      step limit 4.0 yr
  3200.0 yr  rate      step limit 8.0 yr
 ```
+
+## Runnable example: 1 state per melt level of the lowest cell
+
+`energy.cmb_transition_levels = n` ends a call when the freezing lowest cell reaches the next of $n + 1$ melt levels, $1/n$ of its melting interval apart ([how it works](../Explanations/phi_step_cap_rationale.md#melt-levels-of-the-lowest-cell)).
+Use it when you study how the base of the mantle freezes, because one long call can pass over this time.
+The script cools a 12-node mantle by $3 \times 10^5\ \mathrm{W\,m^{-2}}$ through its surface.
+It starts each call from the end of the one before and asks each time for the whole rest of the $25\,000\ \mathrm{yr}$:
+
+```python
+import dataclasses
+import os
+
+import numpy as np
+
+from aragog.eos.entropy import EntropyEOS
+from aragog.parser import Parameters
+from aragog.solver import EntropySolver
+
+eos = EntropyEOS(os.environ['ARAGOG_TEST_EOS_DIR'])
+params = Parameters.from_file('src/aragog/cfg/abe_solid.toml')
+params.solver = dataclasses.replace(params.solver, end_time=2.5e4, atol=1.0e-8, rtol=1.0e-8)
+params.mesh = dataclasses.replace(params.mesh, inner_radius=3.48e6, number_of_nodes=12)
+params.boundary_conditions = dataclasses.replace(
+    params.boundary_conditions,
+    outer_boundary_condition=4,
+    outer_boundary_value=3.0e5,
+    core_bc='energy_balance',
+)
+params.energy = dataclasses.replace(
+    params.energy, radionuclides=False, cmb_transition_levels=10
+)
+
+solver = EntropySolver(params, entropy_eos=eos)
+solver.initialize()
+p_low = np.ravel(solver.evaluator.mesh.staggered_pressure)[:1]
+s_sol, s_liq = eos.solidus_entropy(p_low)[0], eos.liquidus_entropy(p_low)[0]
+s_start = s_liq + 0.08 * (s_liq - s_sol)  # above the liquidus at the base
+solver.set_initial_entropy(np.full(params.mesh.number_of_nodes - 1, s_start))
+while params.solver.start_time < params.solver.end_time:
+    solver.solve()
+    state = solver.get_state()
+    assert not state.failed
+    print(
+        f'{state.time:7.0f} yr  level {state.cmb_melt_level:.1f}  '
+        f'lowest cell {state.T_stag[0]:.0f} K'
+    )
+    params.solver.start_time = state.time
+    solver.set_initial_dSdr_cmb(solver.get_current_dSdr_cmb())
+    solver.set_initial_entropy(state.S_final)
+```
+
+With the [CI test tables](../Reference/data.md) in `ARAGOG_TEST_EOS_DIR` it prints:
+
+```text
+   3404 yr  level 1.0  lowest cell 6114 K
+   7173 yr  level 0.9  lowest cell 5961 K
+  10769 yr  level 0.8  lowest cell 5807 K
+  14246 yr  level 0.7  lowest cell 5653 K
+  17610 yr  level 0.6  lowest cell 5500 K
+  20876 yr  level 0.5  lowest cell 5346 K
+  24080 yr  level 0.4  lowest cell 5192 K
+  25000 yr  level nan  lowest cell 5150 K
+```
+
+The first call ends at the liquidus.
+The next levels are $1/n$ apart in melt fraction, so the states lie closer in time when the cell freezes faster.
+The last call reaches the end of the run before the next level, so its level is `nan`.
+A larger $n$ gives more states, and each one costs a restart of the integrator.
 
 ## Cross-references
 

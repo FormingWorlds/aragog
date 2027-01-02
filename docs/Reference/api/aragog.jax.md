@@ -27,6 +27,8 @@ The interpolation is linear between the table nodes, so its derivative in entrop
 
 ## `aragog.jax.phase`
 
+`PhaseParams.mush_buoyancy` sets the [buoyancy law](../../Explanations/mush_buoyancy.md) at compile time. Use `PhaseParams.from_parameters` to pass the solver settings to JAX. The solver rejects a compiled right-hand side with a different law. A right-hand side without a declared law counts as `"mean"`.
+
 Phase-aware property evaluation and flux assembly. `evaluate_phase` performs the SPIDER two-stage tanh blend at one cell; `compute_fluxes` is a pure function that returns the heat flux, mass flux and eddy diffusivity at the basic nodes and the internal heating at the staggered nodes; `aragog.jax.solver` forms the right-hand side from them.
 
 ::: aragog.jax.phase

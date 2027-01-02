@@ -62,12 +62,17 @@ If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a
 
 Without an analytic Jacobian, CVODE uses finite differences. The cost depends on the matrix:
 
-- **Banded.** The `quasi_steady` core couples only neighbouring cells. CVODE perturbs several variables together and needs at most 5 evaluations of the right-hand side.
-- **Dense.** The other core boundary conditions, a sub-grid lid and a lid rheology need the full matrix. For $N$ state variables, CVODE perturbs one variable at a time and needs $N$ evaluations.
+- **Banded.** The `quasi_steady` core couples only cells that are at most 2 apart. CVODE perturbs several variables together and needs at most 5 evaluations of the right-hand side.
+- **Dense.** The other core boundary conditions, a sub-grid lid and the lid stress law of the solid rheology need the full matrix. For $N$ state variables, CVODE perturbs one variable at a time and needs $N$ evaluations.
 
 With a registered factory, JAX differentiates the rates, so there is no finite-difference step to choose.
-Without a sub-grid lid, a stratified core or the lid stress law, [3 to 5 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix for any number of cells, and 1 more checks it.
-In the other cases JAX uses reverse differentiation.
+JAX builds the matrix in passes: a forward pass is the derivative of all rates along 1 direction, and a reverse pass is the derivative of 1 number by all state variables.
+The cost again depends on the case.
+The first 2 cases below need a mesh of at least 3 cells, and 1 more forward pass checks their matrix:
+
+- **No sub-grid lid, no stratified core and no lid stress law.** [3 to 7 forward passes](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix.
+- **The lid stress law** in `core_module` with `lid_base_mode = "rheological"`, without a sub-grid lid or a stratified core. [14 forward and 7 reverse passes](jax_jacobian_factory.md#the-lid-stress-law) give the matrix.
+- **All other cases with a JAX factory**, also a mesh of fewer than 3 cells. JAX uses 1 reverse pass for each rate: $N$ passes for $N$ state variables.
 
 ## How the factory plumbing works
 
@@ -98,7 +103,7 @@ solver.set_jax_cvode_factory(factory)
 solver.solve()
 ```
 
-`eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.
+`eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. With [a flux that follows the surface](surface_flux_slope.md), `solve()` compares the slope, the reference temperature and the flux value of `boundary_params` with its own settings and refuses a stale one with a `ValueError`. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.
 
 When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), CVODE uses finite differences with the matching [Newton settings](#newton-settings). A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
 

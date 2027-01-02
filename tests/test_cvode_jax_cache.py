@@ -57,6 +57,7 @@ def _make_bc(
     outer_val: float = 0.0,
     param_utbl: bool = False,
     param_utbl_const: float = 0.0,
+    **law,
 ):
     from aragog.jax.solver import BoundaryParams
 
@@ -77,6 +78,7 @@ def _make_bc(
         cmb_dr_cmb=r_above - r_cmb,
         param_utbl=param_utbl,
         param_utbl_const=param_utbl_const,
+        **law,
     )
 
 
