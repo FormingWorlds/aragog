@@ -179,7 +179,8 @@ An example is a hot lid whose temperature falls only near its surface: the heat 
 Round-off can also exceed the limit where the EOS tables give 1 temperature over a range of entropies.
 In the test tables, the melt at $10^5$ Pa has such ranges above about 10,700 J/(kg K), or 4450 K.
 Below them, uniform-entropy mantles stayed under $10^{-12}$ of the row.
-A false alarm costs only time, because the dense matrix is also correct.
+A false alarm costs only time and memory, because the dense matrix is also correct.
+The [cost of an alarm](#what-an-alarm-costs) is below.
 
 One direction cannot catch every missing term, because contributions can cancel or fall below the limit.
 Under a partly covered surface, the thickness and the heat of the lid depend on the second cell from the top, through the temperature of the node under the open surface.
@@ -188,6 +189,23 @@ Only the $10^{-9}$ comparison in `tests/test_cvode_jax_lid_matrix.py` guards the
 Add new local links to `_local_support` in `aragog.solver.cvode_jax`.
 Add new lid stress numbers to `LID_SHARED` in `aragog.rheology_lid`, and to `_held_lid` in `aragog.jax.phase` if the lid mask uses them.
 Test every new dependence against the dense matrix.
+
+### What an alarm costs
+
+To measure the cost, the limit of the check was set to 0 in 2 of 4 solver calls of 1 process (the runs are not in the repository).
+Each call covered the same 10 yr of a growing closed lid on 320 levels, in 137 steps with 1 matrix each, on 1 core of an Intel Xeon Gold 6148:
+
+| Call | Wall time (s) | Of this, to trace and compile (s) | Peak memory of the process (GiB) |
+|---|---|---|---|
+| 1, grouped matrix | 1237 | 1179 | 5.7 |
+| 2, alarm at the first matrix | 1048 | 551 | 8.6 |
+| 3, grouped matrix | 53 | 0 | 8.4 |
+| 4, alarm at the first matrix | 514 | 0 | 8.4 |
+
+PROTEUS builds a new pair of functions for each solver call, so the call after an alarm starts with the grouped matrix again.
+The process keeps the compiled dense program in memory.
+With a filled JAX compilation cache, the first call of a new process took 270 s and its alarm call 573 s, with a peak of 5.3 GiB.
+All calls gave the same final entropies.
 
 ### How an error in the matrix changes a solve
 
