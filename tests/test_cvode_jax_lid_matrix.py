@@ -359,8 +359,8 @@ def test_finite_lid_states_require_finite_diagnostics():
 
 @pytest.mark.physics_invariant
 def test_dense_matrix_after_a_finite_lid_refusal():
-    """A refusal in the thickness row must preserve the derivative of the deepest cell.
-    Compare reverse and forward differentiation at a prescribed state with a growing lid.
+    """A refusal in the thickness row must preserve the mantle derivatives.
+    Compare reverse and forward differentiation at partial cover on the fine mesh.
     """
 
     def force_refusal(run, *args):
@@ -378,13 +378,14 @@ def test_dense_matrix_after_a_finite_lid_refusal():
 
         return _observed_form(forced, *args)
 
-    f = _factory('growth by melt', form=force_refusal)
+    f = _factory('partial cover', form=force_refusal)
     J, reference = _matrix(f.jac, f.x), f.full(f.x)
     assert f.info['programs'] == ['jac', 'dense_jac'] and not f.info['local_jac']
     assert list(f.info['refused']) == [DELTA]
-    scale = _check_rows(J, reference)[0]
-    assert scale > SMALL
-    J[0, 0] += 5e-8 * scale
+    scale = _check_rows(J, reference)
+    row = np.argmax(scale[:N])
+    assert scale[row] > SMALL
+    J[row, row] += 5e-8 * scale[row]
     with pytest.raises(AssertionError):
         _check_rows(J, reference)
 
