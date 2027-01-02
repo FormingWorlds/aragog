@@ -28,10 +28,10 @@ Solid rock flows by diffusion creep: atoms move slowly through the crystal grain
 
 ### The creep law
 
-The law multiplies a reference viscosity by an exponential. The exponent is large when the rock is cold relative to its solidus, and it is zero at the reference state. Here $T_\text{sol}(P)$ is the solidus temperature at pressure $P$, and $H(P) = g_\text{hom} R T_\text{sol}(P)$ is the activation enthalpy. This is the homologous-temperature Arrhenius form of Yamazaki and Karato (2001)[^cite-yamazaki2001], eqs. 4-7, and Abe (1997)[^cite-abe1997], Table 1:
+The default law, with `activation_energy` unset, multiplies a reference viscosity by an exponential. The exponent is large when the rock is cold relative to its solidus, and it vanishes when $T_\text{sol}(P)/T = T_{\text{sol},0}/T_\text{ref}$. Here $T_\text{sol}(P)$ is the solidus temperature at pressure $P$, and $H(P) = g_\text{hom} R T_\text{sol}(P)$ is the activation enthalpy. This is the homologous-temperature Arrhenius form of Yamazaki and Karato (2001)[^cite-yamazaki2001], eqs. 4-7, and Abe (1997)[^cite-abe1997], Table 1:
 
 $$
-\eta_\text{diff}(T, P) = \eta_\text{solid} \cdot f_\text{water} \cdot \exp\left( \frac{H(P)}{R T} - \frac{H(0)}{R T_\text{ref}} \right) = \eta_\text{solid} \cdot f_\text{water} \cdot \exp\left[ g_\text{hom} \left( \frac{T_\text{sol}(P)}{T} - \frac{T_\text{sol}(0)}{T_\text{ref}} \right) \right]
+\eta_\text{diff}(T, P) = \eta_\text{solid} \cdot f_\text{water} \cdot \exp\left( \frac{H(P)}{R T} - \frac{g_\text{hom} R T_{\text{sol},0}}{R T_\text{ref}} \right) = \eta_\text{solid} \cdot f_\text{water} \cdot \exp\left[ g_\text{hom} \left( \frac{T_\text{sol}(P)}{T} - \frac{T_{\text{sol},0}}{T_\text{ref}} \right) \right]
 $$
 
 | Symbol | Meaning | Code name | Default |
@@ -41,12 +41,13 @@ $$
 | $R$ | Universal gas constant | `R_GAS` | $8.314462618\text{ J mol}^{-1}\text{ K}^{-1}$ |
 | $g_\text{hom}$ | Homologous activation parameter | `g_homologous` | $25.0$ |
 | $T_\text{ref}$ | Reference temperature | `arrhenius_t_ref` | $1600\text{ K}$ |
+| $T_{\text{sol},0}$ | Solidus in the default reference term | `t_sol_0` | $1400\text{ K}$ |
 
-**What the reference means.** For the straight-line solidus below, $\eta_\text{solid} f_\text{water}$ equals $\eta_\text{diff}$ at $(T_\text{ref} = 1600\text{ K}, P = 0)$. A solidus table can differ from the parameter `t_sol_0` ($T_{\text{sol},0}$) at $P = 0$: the PALEOS value is $T_\text{sol}(0) = 1464.8\text{ K}$, and the parameter is $1400\text{ K}$. The reference stays at the parameter, so the viscosity at $P = 0$ changes by the ratio $\exp\big(g_\text{hom}(T_\text{sol}(0) - T_{\text{sol},0}) / T\big)$. At $T = 1600\text{ K}$ this is $2.75\times$, so $\eta_\text{diff}(1600\text{ K}, 0) = 2.75 \times 10^{21}\text{ Pa s}$.
+**What the reference means.** With the linear solidus, the viscosity at zero pressure and $T_\text{ref}$ is $\eta_\text{solid} f_\text{water}$. The default reference term uses `t_sol_0` even with a table. At zero pressure the linear solidus gives $1400\text{ K}$ and the PALEOS MgSiO$_3$ curve gives $1464.8\text{ K}$. At $1600\text{ K}$ the latter raises the viscosity by a factor $\exp(25\times64.8/1600)=2.75$, to $2.75\times10^{21}\text{ Pa s}$ with the defaults. With `activation_energy` set, the [saturating law](#optional-saturating-integral-activation-law) uses $E_a$ as its reference enthalpy.
 
 ### The Activation Enthalpy and the Solidus
 
-**Why the enthalpy follows the solidus.** With a constant activation volume $V_a$, the activation enthalpy grows linearly with pressure: $H(P) = E_a + P V_a$. If this line is extended to core-mantle boundary pressures ($135\text{ GPa}$ in Earth), viscosity along an adiabat rises by more than nine orders of magnitude. The deep mantle would then be rigid, which is not physical.
+**Why the enthalpy follows the solidus.** A constant activation volume gives $H(P)=H(0)+P V_a$. For $g_\text{hom}=25$, the mean slope of the PALEOS MgSiO$_3$ solidus from 0 to 25 GPa gives $V_a=g_\text{hom}R\,\Delta T_\text{sol}/\Delta P=13.3\text{ cm}^3\text{ mol}^{-1}$. Extending this slope to 135 GPa gives about 2100 kJ/mol, whereas the solidus there gives 988 kJ/mol. The solidus flattens with pressure, so the linear law overestimates the enthalpy at depth.
 
 Mineral physics measurements and melting-point scaling relations show that the effective activation enthalpy scales with the solidus temperature $T_\text{sol}(P)$ (Yamazaki and Karato, 2001[^cite-yamazaki2001]). The activation volume $V_a(P) = \partial H / \partial P = g_\text{hom} R (dT_\text{sol} / dP)$ then decreases as the solidus slope flattens at high pressure.
 
@@ -70,7 +71,7 @@ The defaults are $T_{\text{sol},0} = 1400.0\text{ K}$ (`t_sol_0`) and $dT_\text{
 
 **How far the line is from the PALEOS solidus.** The PALEOS solidus is concave downward in pressure, so one line cannot follow it. Its largest deviation from the default line over $0\text{ to }135\text{ GPa}$ is $1108.1\text{ K}$ at $36.7\text{ GPa}$. Its largest relative deviation is $35.0\%$ at $20.5\text{ GPa}$. Use the line for table-free benchmarks only.
 
-| Pressure | Linear default | PALEOS | Linear form is low by |
+| Pressure | Linear default | PALEOS MgSiO$_3$ | Linear form is low by |
 |:---:|:---:|:---:|:---:|
 | $0\text{ GPa}$ | $1400.0\text{ K}$ | $1464.8\text{ K}$ | $4.4\%$ |
 | $25\text{ GPa}$ | $2000.0\text{ K}$ | $3067.0\text{ K}$ | $34.8\%$ |
@@ -198,7 +199,7 @@ The code evaluates this scale at the pressure $P_{T_i}$ of the interior node. Th
 
 The value $0.9$ above places $T_i$ close to the true interior. As a test, take a conductive profile $T(z) = 300 + 1300\,\mathrm{erf}(z / \delta)$ with convective flux fraction $f(z) = 1 - \exp(-(z / \delta)^2)$. The value $0.9$ then puts $T_i$ $0.584\,\Delta T_\text{rh}$ below the interior value. The onset threshold $0.05$ would put it $13.7\,\Delta T_\text{rh}$ below.
 
-**Too little convection.** If convection is too weak, there is no lid. The weight $w_\text{active}$ is a smooth value from 0 to 1, near 1 when convection is active (section 11). When $f_\text{int,max}$ lies more than $0.01\,\mathrm{arctanh}(0.9) \approx 0.0147$ below $f_\text{conv,min}$ (that is, $f_\text{int,max} \le 0.035278$ at $f_\text{conv,min} = 0.05$), $w_\text{active} \le 0.05$. `is_convecting` and `has_lid` are then `False`, and yielding stays inactive at any $N$.
+**Too little convection.** In a column that conducts throughout, the code reports no separate lid. The weight $w_\text{active}$ is a smooth value from 0 to 1, near 1 when convection is active (section 11). When $f_\text{int,max}$ lies more than $0.01\,\mathrm{arctanh}(0.9) \approx 0.0147$ below $f_\text{conv,min}$ (that is, $f_\text{int,max} \le 0.035278$ at $f_\text{conv,min} = 0.05$), $w_\text{active} \le 0.05$. `is_convecting` and `has_lid` are then `False`, and yielding stays inactive at any $N$.
 
 ### When the Lid Scaling Holds
 
@@ -250,7 +251,7 @@ The value of $T_i$ has the same limit, because the selector places $T_i$ at the 
 
 ## 4. Convective Driving Stress
 
-Flow below the lid exerts a shear stress on its base. This is the driving stress. It equals a viscosity times a velocity gradient, so the code needs the interior viscosity and the convective velocity. `compute_stagnant_lid_state` uses the scaling of Foley and Bercovici (2014)[^cite-foley2014], eqs. 26 and 28, pp. 586-588:
+Flow below the lid exerts a shear stress on its base. This is the driving stress. `compute_stagnant_lid_state` uses the scaling of Foley and Bercovici (2014)[^cite-foley2014], eqs. 26 and 28, pp. 586-588, for the mantle stress $\tau_d$. Aragog also estimates the stress carried by the lid, $\tau_{d,\text{lid}}$.
 
 $$
 \tau_d = \frac{2 \mu_i v_m}{d} w_\text{active}, \quad \tau_{d,\text{lid}} = \frac{2 \mu_i v_m}{d_\text{geom}} w_\text{active}
@@ -262,9 +263,9 @@ $$
 | $\mu_i$ | Dynamic viscosity of the convecting interior |
 | $v_m$ | Interior convective velocity |
 | $\tau_{d,\text{lid}}$ | Driving stress scaled by the lid thickness; the solver uses it for yielding |
-| $d_\text{geom}$ | Lid thickness with a smooth floor at the top cell width $\Delta r_\text{top}$ (section 11) |
+| $d_\text{geom}$ | Lid thickness with smooth lower bounds set by the sublayer thickness $\delta_\text{rh}$ and the top cell width $\Delta r_\text{top}$ (section 11) |
 
-The factor of 2 comes from horizontal shear between the lid base ($u = v_m$) and mid-depth ($u = 0$ at $z = d/2$), as Foley and Bercovici (2014)[^cite-foley2014], pp. 584, 588, derive. $\tau_d$ divides by the full mantle thickness, while $\tau_{d,\text{lid}}$ divides by $d_\text{geom}$. Their ratio is $\tau_{d,\text{lid}} / \tau_d = d / d_\text{geom}$. This ratio is bounded above by $d / \max(\delta_\text{rh}, \Delta r_\text{top})$ on lids that are just forming, and it vanishes in columns with no lid, where $w_\text{lid,present} = 0$.
+The factor of 2 comes from horizontal shear between the lid base ($u = v_m$) and mid-depth ($u = 0$ at $z = d/2$), as Foley and Bercovici (2014)[^cite-foley2014], pp. 584, 588, derive. Aragog assumes that a lid of thickness $d_\text{geom}$ carries the force per unit width exerted over a horizontal distance $d$. Thus $\tau_{d,\text{lid}} d_\text{geom}=\tau_d d$.
 
 **The velocity.** The interior velocity follows the boundary-layer scaling for bottom-heated stagnant-lid convection (Foley and Bercovici, 2014[^cite-foley2014], pp. 586-587, eq. 26). Foley and Bercovici note that Solomatov and Moresi (2000)[^cite-solomatov2000] state that this scaling also fits the bottom-heated experiments of Dumoulin et al. (1999)[^cite-dumoulin1999]:
 
@@ -280,7 +281,7 @@ $$
 
 Both $\mathrm{Ra}_\text{eff}$ and $\theta$ scale linearly with the temperature drop $\Delta T = T_i - T_\text{surf}$. The ratio $\mathrm{Ra}_\text{eff} a_\text{rh} / \theta$ is therefore proportional to $a_\text{rh} \Delta T_\text{rh}$, and the surface temperature cancels in it.
 
-**No lid, no stress.** Convection can be inactive or can reach the surface, so that no conductive lid forms ($d_\text{lid,raw} \le 1\text{ m}$ or $T_i - T_\text{surf} \le 10^{-3}\text{ K}$). A smooth weight $w_\text{lid,present}$ then takes the lid diagnostics to zero and keeps them continuous across lid onset (section 11).
+**No lid, no stress.** The code reports no separate lid if the whole column conducts or if convection reaches the surface ($d_\text{lid,raw} \le 1\text{ m}$ or $T_i - T_\text{surf} \le 10^{-3}\text{ K}$). A smooth weight $w_\text{lid,present}$ then takes the lid diagnostics to zero and keeps them continuous across lid onset (section 11).
 
 ### 4.1 Bottom Heating and Internal Heating
 
@@ -354,11 +355,13 @@ $$
 \eta_\text{yield} = \frac{\tau_\text{yield}}{D}, \quad \eta_\text{eff} \approx \begin{cases} \eta_\text{diff}, & \tau < \tau_\text{yield} \\ \min(\eta_\text{diff}, \eta_\text{yield}), & \tau \ge \tau_\text{yield} \end{cases}
 $$
 
-**The form in `'lid'` mode.** This mode needs the interior viscosity $\mu_i$ (argument `eta_i`), the driving stress and the lid yield stress $\tau_{y,\text{lid}}$. In solver pass 2 the driving stress is $\tau_{d,\text{lid}}$ of section 4. The strain rate invariant on the lid is $D_\text{lid} = 2 \dot{\epsilon}_\text{lid} = 2 v_m w_\text{active} / d_\text{geom} = \tau_{d,\text{lid}} / \mu_i$ (Foley and Bercovici, 2014[^cite-foley2014], p. 588, eq. 28, with $d_\text{geom}$ in place of $d$).
+**The form in `'lid'` mode.** Pass 2 uses the lid stress $\tau_{d,\text{lid}}$ of section 4 and the yield stress $\tau_{y,\text{lid}}$ at the lid base. With the lid thickness in place of the mantle depth in Foley and Bercovici (2014)[^cite-foley2014], eq. 28, the shear rate is $D_\text{lid} = 2 \dot{\epsilon}_\text{lid} = 2 v_m w_\text{active} / d_\text{geom} = \tau_{d,\text{lid}} / \mu_i$.
 
 Above yield, the viscosity is limited to $\eta_y = \mu_i \tau_{y,\text{lid}} / \tau_{d,\text{lid}}$. The code takes a smooth minimum of $\eta_\text{diff}$ and $\eta_y$. It switches from creep to this limit as $\tau_{d,\text{lid}} / \tau_{y,\text{lid}}$ rises through 1, over a ratio width of 0.025. Section 11 gives the formulas.
 
 **Well below yield.** When $\tau_{d,\text{lid}} \ll \tau_{y,\text{lid}}$, $w_b \to 0$ and $\eta_\text{eff}(r) \to \eta_\text{diff}(r)$. The lid stays rigid and conductive. For example, standard Byerlee rock friction ($c = 50\text{ MPa}$, $\mu_f = 0.6$, $\tau_\text{max} = 500\text{ MPa}$) gives $\tau_{y,\text{lid}} = 500\text{ MPa}$. On the 50-node Earth reference profile of section 4.4 ($d_\text{geom} = 378.4\text{ km}$), $\tau_{d,\text{lid}} \approx 1.77\text{ MPa}$. The yield stress exceeds it by a factor of about 280, or 2.45 orders of magnitude, so the lid does not yield.
+
+**The mesh limits the stress.** Take the bottom-heated velocity and viscosity of section 4.1 and full lid and convection weights. For a resolved lid of thickness $h$ above both lower bounds, $2\mu_i v_m/h$ exceeds $c+\mu_f\rho_i g_i h$ only for $h$ below about 4.7 km. A 30 km top cell limits the stress to 22.4 MPa, below even the cohesion. The sublayer thickness depends on the local temperature gradient.
 
 **Above yield.** When $\tau_{d,\text{lid}} > \tau_{y,\text{lid}}$, $w_b \to 1$ and $\eta_\text{yield} = \mu_i (\tau_{y,\text{lid}} / \tau_{d,\text{lid}}) < \mu_i$. The yielded boundary layer is then less viscous than the convecting interior. For example, take a cold surface ($T_\text{surf} = 300\text{ K}$, $\eta_\text{diff} = 10^{40}\text{ Pa s}$, $\mu_i = 10^{21}\text{ Pa s}$) with $\tau_{d,\text{lid}} / \tau_{y,\text{lid}} = 1.2$. The yielded viscosity is $\eta_\text{eff} = 8.33 \times 10^{20}\text{ Pa s} < \mu_i$.
 
@@ -441,6 +444,8 @@ $$
 | $\phi_\text{width}$ | `rheological_transition_width = 0.15` | `rfront_wid = 0.2` |
 | $\kappa_{h,\text{floor}}$ | `kappah_floor` $= 10.0\text{ m}^2\text{ s}^{-1}$ | `kappah_floor = 10.0` |
 
+With the melt supply law (`lid_base_supply = true`) the floor still mixes unstable, melt-rich cells below the [surface lid](surface_lid.md#settings-and-limits). To limit this mixing use `kappah_floor = 1e-6` m²/s.
+
 **What this means for a fully solid cell ($\phi = 0$).** The table gives the floor in an unstable cell at $\kappa_{h,\text{floor}} = 10\text{ m}^2\text{ s}^{-1}$.
 
 | Case | $f(0)$ or $f_\text{zero}(0)$ | $f(1) - f(0)$ | $\kappa_{h,\text{floor,eff}}$ |
@@ -478,12 +483,13 @@ In this mode, yielding is not a stress cap. The two-pass update works in these s
 
 1. Pass 1 calculates the viscous velocity $v_{\text{visc},1} = \rho g \alpha T (-\partial S / \partial r)_\text{eff} l_v^3 / (18 C_p \eta_\text{diff})$ (Bower et al., 2018[^cite-bower2018], eq. 5a; p. 4 of arXiv:1711.07303v1).
 2. The pass-1 viscous shear stress is $\tau_1 = 2 \eta_\text{diff} \dot{\epsilon}_\text{local} = \eta_\text{diff} |v_{\text{visc},1}| / l_v = \rho g \alpha T (-\partial S / \partial r)_\text{eff} l_v^2 / (18 C_p) = \tau_{\text{buoy},1}$. This depends on the local buoyancy and mixing length, not on $\eta_\text{diff}$.
-3. Where $\tau_{\text{buoy},1} > \tau_y(r)$, pass 1 reduces the viscosity to $\eta_\text{eff}(r) \approx \eta_\text{diff}(r) \tau_y(r) / \tau_{\text{buoy},1}$.
+3. Where $\tau_{\text{buoy},1} > \tau_y(r)$, the solver reduces the viscosity to $\eta_\text{eff}(r) \approx \eta_\text{diff}(r) \tau_y(r) / \tau_{\text{buoy},1}$.
 4. Pass 2 scales the viscous velocity $v_{\text{visc},2}$ and the thermal eddy diffusivity $\kappa_h$ up by the factor $\tau_{\text{buoy},1} / \tau_y(r)$. While the flow is viscous (Reynolds number $\mathrm{Re}$ of the parcel far below the critical value $\mathrm{Re}_\text{crit}$ of the model), the stress stays at $\tau_2 = \eta_\text{eff} |v_{\text{visc},2}| / l_v = \tau_{\text{buoy},1}$.
 
 ## 9. Where the Model Is Not Valid
 
 - **Weak viscosity contrast.** For $\theta < 9$, the regime lies outside the stagnant-lid window (section 3).
+- **Two kinds of lid.** The lid on the mesh can yield. The [sub-grid lid](surface_lid.md) in the top cell carries heat but no stress.
 - **A lid of about 2 cells or fewer.** The grid then sets the lid thickness, $T_i$ and the surface heat flux (section 3).
 - **Internal heating.** The velocity law is for bottom heating. Section 4.1 says where its stress is larger or smaller than that of the internally heated law.
 - **A mushy mantle.** Its Rayleigh numbers lie far above the range where the scaling was tested (section 4.2).
@@ -540,7 +546,7 @@ In this mode, yielding is not a stress cap. The two-pass update works in these s
 | Eddy-diffusivity floor in a fully solid cell | Small value above zero | Exactly zero, so a conductive lid can form | 7 |
 | Check on each accepted state | Table entropy range with a small tolerance; a failure fails the call | Strict table range that raises `RuntimeError`, plus viscosity and lid checks | 11 |
 
-With `enabled = False` the solver skips the rheology kernels and uses the liquid-parameterised viscosity only.
+With EOS tables and the solid rheology off, the solid keeps `viscosity_solid`. In the mush the solver blends its logarithm with that of the melt viscosity.
 
 ## 11. Code Details
 
@@ -551,7 +557,7 @@ This section is for a reader who works on the kernels. It holds the weights, flo
 ??? note "Two-pass update and the bypass"
     When `rheology.enabled` is `True`, the solver evaluates the kernels in `aragog.rheology` and `aragog.rheology_lid` in a two-pass update: `EntropyState.update` on the NumPy path and `aragog.jax.phase.compute_fluxes` on the JAX path. Pass 1 uses $s_{\text{top},\infty}$ with no $\theta$ in both modes. In `'lid'` mode `compute_stagnant_lid_state` reads the pass-1 fluxes. In `'local'` mode the code calls only the local closure, with `lid_state` empty. Pass 2 passes $\tau_{d,\text{lid}}$ as `tau_d` to `compute_effective_viscosity`. It passes $\theta$ of the lid state to the mixing-length factor in `'lid'` mode and no $\theta$ in `'local'` mode.
 
-    When `rheology.enabled` is `False` (the default), the solver bypasses the kernels and uses the liquid-parameterised viscosity only.
+    With `rheology.enabled = False` (the default), the solver skips both rheology passes and uses the viscosities in section 10.
 
 ### Creep and the Solidus
 

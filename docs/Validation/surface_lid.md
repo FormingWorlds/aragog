@@ -633,13 +633,13 @@ The test asks whether a second integration of the same growth law with the recor
 **How to read the plot.** The line gives the thickness of the reference lid, in metres, against time since full cover, in years.
 Circles show selected values from the integration. The test compares all stored ages from 1 to 100 yr. For the same heat fluxes, a front that retains no crystals misses the reference at 100 yr.
 
-**Known limit.** The thickness depends on the [top cell width](../Explanations/surface_lid.md#limits-of-a-supply-estimate).
+**Known limit.** The thickness depends on the [top cell width](../Explanations/surface_lid.md#limits-of-a-supply-estimate). The repository lacks the extra code and full initial state for a repeat of the column calculation.
 This comparison cannot distinguish the two convection laws. The separate test `test_convective_fluxes` checks each flux.
 
 ??? info "Test details"
-    - Reference: the stored column in `tests/validation/data/lid_supply_column.npz`.
-    - The source inputs for the column are [Aragog](https://github.com/FormingWorlds/aragog/tree/591ddfd29a5cee3a4383ec16127834ebac46c6cd) and [PROTEUS](https://github.com/FormingWorlds/PROTEUS/tree/b055ba49c9583a673029f0ed7ee1fc4e42a69d01) with additional code for the lid supply law and a thermal contact limit on melt transfer. The linked versions alone do not reproduce the calculation. The complete solver and the initial state are not stored in the repository.
-    - The material table is `PALEOS-2phase:MgSiO3` with equilibrium melting. The column uses melt drag, reconstructs the melt fraction in each cell and retains all new crystals. The thermal diffusivity floor is 10 m$^2$ s$^{-1}$. The chemical mixing flux is off.
+    - Reference: the stored ages, thicknesses, heat fluxes and material properties of the column in `tests/validation/data/lid_supply_column.npz`.
+    - The source inputs for the column are [Aragog](https://github.com/FormingWorlds/aragog/tree/591ddfd29a5cee3a4383ec16127834ebac46c6cd) and [PROTEUS](https://github.com/FormingWorlds/PROTEUS/tree/b055ba49c9583a673029f0ed7ee1fc4e42a69d01) with additional code for the lid supply law and a thermal contact limit on melt transfer. The linked versions alone do not reproduce the calculation.
+    - The data file contains no configuration file. The material table is `PALEOS-2phase:MgSiO3` with equilibrium melting. The column uses melt drag, reconstructs the melt fraction in each cell and retains all new crystals. The thermal diffusivity floor is 10 m$^2$ s$^{-1}$. The chemical mixing flux is off.
     - Tolerance: 1% in thickness from 1 to 100 yr.
     - Test id: `tests/test_lid_supply.py::test_growth_after_closure`
     - Command: `pytest tests/test_lid_supply.py::test_growth_after_closure --validation-plots`
