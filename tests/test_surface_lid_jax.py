@@ -164,6 +164,35 @@ def test_surface_state_matches_numpy(name):
         np.testing.assert_allclose(np.asarray(got[j]), want, rtol=1e-9, atol=1e-300)
 
 
+@pytest.mark.physics_invariant
+def test_grey_surface_follows_the_base_under_a_hot_atmosphere():
+    """At and below the equilibrium temperature the lid is isothermal with zero flux.
+
+    At equality the derivative follows the branch for a cooler base.
+    Each energy selects a profile with a nonzero slope at a different face of the lid.
+    """
+    import jax.numpy as jnp
+
+    from aragog import surface_lid as sl
+    from aragog.jax import surface_lid as jl
+
+    e = jl.enthalpy(sl.LidEnthalpy.linear(3200.0, 1200.0, 1600.0, 0.0))
+
+    def surface(base, equilibrium, energy):
+        """Return the surface temperature [K] and both fluxes [W/m²]."""
+        state = jl.surface_state(
+            0.01, energy, base, 4.0, 1.0, equilibrium, sl.LID_DELTA_FLOOR, e
+        )
+        return jnp.asarray(state[:3])
+
+    derivative = jax.jit(jax.jacrev(surface))
+    for energy in (-1.0e4, 1.0e4):
+        for equilibrium in (1600.0, 2000.0):
+            args = (1600.0, equilibrium, energy)
+            np.testing.assert_array_equal(surface(*args), [1600.0, 0.0, 0.0])
+            np.testing.assert_array_equal(derivative(*args), [1.0, 0.0, 0.0])
+
+
 @pytest.mark.parametrize('name', ['identity', 'kinked'])
 def test_surface_state_derivatives_match_differences(name):
     """The implicit derivative of the surface flux in the lid thickness and the lid energy
@@ -394,6 +423,21 @@ def test_floor_weight_matches_numpy():
         assert float(jl.floor_weight(S_sol + dS, S_sol)) == pytest.approx(
             sl.floor_weight(S_sol + dS, S_sol), rel=1e-14, abs=1e-15
         )
+
+
+@pytest.mark.physics_invariant
+def test_floor_weight_does_not_round_above_1():
+    """In the last 1e-4 J/kg/K of the ramp the JAX weight is 1 within 1e-13 and never above it,
+    compiled or not."""
+    from aragog import surface_lid as sl
+    from aragog.jax import surface_lid as jl
+
+    S_sol = 1000.0
+    end = S_sol + sl.LID_FLOOR_GAP + sl.LID_FLOOR_WIDTH
+    S = np.linspace(end - 1.0e-4, end, 100001)
+    for weight in (jl.floor_weight, jax.jit(jl.floor_weight)):
+        g = np.asarray(weight(S, S_sol))
+        assert 1.0 - 1.0e-13 < g.min() and g.max() == 1.0
 
 
 def test_mush_base_flux_matches_numpy():

@@ -81,6 +81,17 @@ def test_delta_lo_must_lie_below_delta_on(value):
         _both(**{**GOOD, 'lid_delta_lo': value})
 
 
+def test_the_smallest_thickness_lies_above_the_floor_of_the_conduction():
+    """Below 1e-5 m the profile would hold the heat of a thicker lid, so it is refused with
+    the lid on, also where it is the default of half the onset thickness."""
+    for fields in ({'lid_delta_on': 1.9e-5}, {'lid_delta_lo': 0.99e-5}):
+        with pytest.raises(ValueError, match='lid_delta_lo must be at least 1e-05 m'):
+            _both(**{**GOOD, **fields})
+        _both(**{**GOOD, **fields, 'subgrid_lid': False})
+    _both(**{**GOOD, 'lid_delta_on': 2.0e-5})
+    _both(**{**GOOD, 'lid_delta_lo': 1.0e-5})
+
+
 @pytest.mark.parametrize('value', [0, -3, 2.0, 3.0, True, '3', None, math.nan])
 def test_handover_cells_must_be_integer_at_least_one(value):
     """lid_handover_cells refuses 0, negatives, floats (also integral), bools and strings."""
@@ -121,6 +132,7 @@ def test_validator_accepts_exactly_the_valid_domain(on, lo, cells, ra):
         and math.isfinite(ra)
         and ra > 0
         and (lo is None or (math.isfinite(lo) and 0 < lo < on))
+        and (0.5 * on if lo is None else lo) >= 1.0e-5
         and isinstance(cells, int)
         and not isinstance(cells, bool)
         and cells >= 1

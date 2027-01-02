@@ -172,6 +172,78 @@ def test_set_initial_lid_and_hot_start(eos):
         s.set_initial_lid(-1.0, 0.0)
     with pytest.raises(ValueError, match='finite delta > 0'):
         s.set_initial_lid(1.0, float('nan'))
+    with pytest.raises(ValueError, match='at least 5e-06 m'):
+        s.set_initial_lid(0.499 * sl.LID_DELTA_FLOOR, -1.0e4)
+    assert s._lid_init is None  # no refused lid is taken
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('denser', 'wider'), [(1.0, 1.0), (1.0 + 1.0e-13, 1.0), (1.02, 1.0), (0.97, 1.004)]
+)
+def test_a_set_lid_of_another_top_cell_keeps_its_mass_and_heat(eos, denser, wider):
+    """The lid of a snapshot comes with the density and area of its own top cell. On another
+    cell its total mass and heat stay, not its thickness and its heat per area; on the same cell
+    to round-off it keeps every bit. A lid handed over to the mesh stays at zero."""
+    s = _solver(eos)
+    rho, area = s._lid_rho * denser, s._lid_area * wider
+    s.set_initial_lid(2.0, -1.0e9, cell=(rho, area))
+    delta, E = s._lid_init
+    if denser < 1.001 and wider == 1.0:
+        assert (delta, E) == (2.0, -1.0e9)
+    else:
+        assert delta * s._lid_rho * s._lid_area == pytest.approx(2.0 * rho * area, rel=1e-13)
+        assert E * s._lid_area == pytest.approx(-1.0e9 * area, rel=1e-13)
+        assert abs(delta / 2.0 - 1.0) > 0.01
+    s.set_initial_lid(0.0, 0.0, cell=(rho, area))
+    assert s._lid_init == (0.0, 0.0)
+
+
+@pytest.mark.physics_invariant
+def test_a_lid_set_before_the_setup_moves_to_the_top_cell_of_the_setup(eos):
+    """A solver without a mesh keeps the lid with its cell until ``initialize``. A lid set again
+    without a cell belongs to the top cell of the setup and keeps its thickness."""
+    ready = _solver(eos)
+    cell = 1.02 * ready._lid_rho, 1.004 * ready._lid_area
+    ready.set_initial_lid(2.0, -1.0e9, cell=cell)
+    assert abs(ready._lid_init[0] / 2.0 - 1.0) > 0.02
+    for again in (False, True):
+        s = type(ready)(ready.parameters, entropy_eos=eos)
+        s.set_initial_lid(2.0, -1.0e9, cell=cell)
+        if again:
+            s.set_initial_lid(2.0, -1.0e9)
+        s.initialize()
+        want = (2.0, -1.0e9) if again else ready._lid_init
+        assert s._lid_init == pytest.approx(want, rel=1.0e-13)
+
+
+@pytest.mark.parametrize(
+    'cell', [(0.0, 5.0e14), (-3.0e3, 5.0e14), (4.0e3, np.inf), (np.nan, 1.0)]
+)
+def test_a_set_lid_refuses_a_top_cell_without_mass_or_area(eos, cell):
+    """A stored cell with a wrong mass would give a lid at the melt-back stop with all its heat."""
+    s = _solver(eos)
+    s.set_initial_lid(3.0, -2.0e9)
+    with pytest.raises(ValueError, match='density and area of the top cell'):
+        s.set_initial_lid(2.0, -1.0e9, cell=cell)
+    assert s._lid_init == (3.0, -2.0e9)
+
+
+@pytest.mark.physics_invariant
+def test_the_next_call_starts_with_the_last_cover_of_a_prescribed_surface(eos):
+    """The solution keeps the cover of its end without the open part too, so that a call with
+    the open part sees a closed lid before it."""
+    s = _solver(eos)
+    s.set_initial_lid(2.0, 2.0 * float(s._lid_hv.H(900.0)))
+    s.set_initial_entropy(3050.0)
+    s.solve()
+    cover = s.get_state().lid_weight
+    assert 0.0 < cover <= 1.0
+    new = _solver(eos)
+    new.set_initial_entropy(3050.0)
+    assert new._lid_start_cover == 0.0  # a phantom lid starts open
+    s.set_initial_entropy(3050.0)
+    assert s._lid_start_cover == s._solution.lid_cover == pytest.approx(cover, rel=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -267,6 +339,111 @@ def test_clearing_a_lid_after_the_entropy_keeps_the_state(eos):
     tail = s._S0[-2:].copy()
     s.set_initial_lid(None)
     np.testing.assert_array_equal(s._S0[-2:], tail)
+    s.set_initial_lid(2.0, -1.0e9, cover=0.75)
+    s.set_initial_lid(None)  # the lid stays in the state, so its cover stays too
+    np.testing.assert_array_equal(s._S0[-2:], [2.0, -1.0e9])
+    assert s._lid_start_cover == 0.75
+    s.set_initial_entropy(3050.0)  # writes the new lid of an open surface
+    np.testing.assert_array_equal(s._S0[-2:], tail)
+    assert s._lid_start_cover == 0.0
+
+
+def test_a_lid_with_its_cell_is_stored_without_the_lid_option(eos):
+    """Without the option a solver has no top cell of a lid: it keeps the given values."""
+    s = _solver(eos, lid=False)
+    size = s._S0.size
+    for cell in (None, (4.0e3, 5.0e14)):
+        s.set_initial_lid(2.0, -1.0e9, cell=cell)
+        assert s._lid_init == (2.0, -1.0e9) and s._S0.size == size
+
+
+@pytest.mark.parametrize(
+    'cell',
+    [
+        (4.0e3,),
+        (4.0e3, 5.0e14, 1.0),
+        (4.0e3, 0.0),
+        (np.nan, 1.0),
+        (True, True),
+        (4.0e3, '5'),
+        5.0,
+        np.array(4.0e3),
+    ],
+    ids=str,
+)
+@pytest.mark.parametrize('lid', [(2.0, -1.0e9), (0.0, 0.0)], ids=['live', 'handed over'])
+def test_a_bad_cell_changes_no_part_of_the_stored_lid(eos, cell, lid):
+    """The setter refuses a cell that is not a density and an area above 0 before it stores."""
+    s = _solver(eos)
+    s.set_initial_lid(1.0, -5.0e8, cover=0.25)
+    state = s._S0.copy()
+    with pytest.raises(ValueError, match='density and area'):
+        s.set_initial_lid(*lid, cover=float(lid[0] > 0.0), cell=cell)
+    assert (s._lid_init, s._lid_start_cover) == ((1.0, -5.0e8), 0.25)
+    np.testing.assert_array_equal(s._S0, state)
+
+
+@pytest.mark.parametrize('value', [True, '1', None, np.nan, np.inf, -1.0, 10**400], ids=str)
+def test_a_bad_heat_of_a_remnant_changes_no_part_of_the_stored_lid(eos, value):
+    """The heat of a saved remnant is a finite number of J/m² that is not below 0."""
+    s = _solver(eos)
+    s.set_initial_lid(1.0, -5.0e8, cover=0.0, remnant=3.0e6)
+    assert s._lid_start_remnant == 3.0e6
+    with pytest.raises(ValueError, match='remnant'):
+        s.set_initial_lid(2.0, -1.0e9, cover=1.0, remnant=value)
+    assert (s._lid_init, s._lid_start_cover) == ((1.0, -5.0e8), 0.0)
+    assert s._lid_start_remnant == 3.0e6
+    s.set_initial_lid(2.0, -1.0e9, cover=1.0)
+    assert s._lid_start_remnant == 0.0
+
+
+def test_the_cell_of_a_set_lid_is_a_copy(eos):
+    """A buffer of the caller that changes before the setup does not change the stored cell."""
+    s = _solver(eos, lid=False)
+    density = np.array(4.0e3)
+    s.set_initial_lid(2.0, -1.0e9, cell=(density, 5.0e14))
+    density[...] = 1.0
+    assert s._lid_cell == (4.0e3, 5.0e14)
+
+
+@pytest.mark.parametrize('atol, rtol', [(1.0e-8, 1.0e-8), (1.0e-7, 1.0e-8), (1.0e-6, 1.0e-6)])
+def test_every_thickness_that_a_call_accepts_restarts(eos, atol, rtol):
+    """The error test of the solver lets a lid at the floor end a little below it. The setter takes
+    the least thickness that the check of the accepted states takes."""
+    s = _solver(eos)
+    s._lid_call_tol = atol, rtol
+    least = s._lid_lo_bound(sl.LID_DELTA_FLOOR)
+    assert 0.0 < least < sl.LID_DELTA_FLOOR
+    s.set_initial_lid(least, -1.0e4)
+    assert s._lid_init == (least, -1.0e4)
+
+
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_call_of_length_0_that_merges_its_lid_reports_no_cover(eos, method):
+    """A lid over a solid top cell goes to the mesh before the first step. The last cover is then 0,
+    not the saved one."""
+    s = _solver(eos, end=0.0)
+    s.parameters.energy.solver_method = method
+    s.set_initial_lid(2.0, -1.0e9, cover=1.0)
+    s.set_initial_entropy(s._lid_S_sol - 50.0)
+    s.solve()
+    assert s._solution.y[-2, -1] == 0.0
+    assert s._solution.lid_cover == s.get_state().lid_weight_max == 0.0
+
+
+@pytest.mark.parametrize('lid', [(2.0, -1.0e9), (0.0, 0.0)], ids=['live', 'handed over'])
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_call_of_length_0_without_the_solid_rheology_reports_its_cover(eos, method, lid):
+    """The call has 1 state, or 2 equal ones: its cover is the largest and the last cover."""
+    s = _solver(eos, end=0.0)
+    s.parameters.energy.solver_method = method
+    s.set_initial_lid(*lid, cover=0.0)
+    s.set_initial_entropy(3050.0)
+    s.solve()
+    out = s.get_state()
+    assert out.lid_weight_max == s._solution.lid_cover == float(lid[0] > 0.0)
+    assert out.lid_weight == 1.0 or not lid[0]
+    assert (out.lid_remnant_nodes, out.lid_lost) == (0, 0)
 
 
 def test_resume_after_a_hand_over_reports_the_given_time(eos):
@@ -315,7 +492,12 @@ def test_set_initial_lid_refuses_an_array_that_is_not_one_real_value(eos, value)
 @pytest.mark.timeout(1400)
 def test_a_chained_solve_on_the_stratified_core_carries_the_shell(eos):
     """A second solve takes the shell temperatures of a stratified core from the previous
-    solution with the lid in the state, and ends where one solve over both spans ends."""
+    solution with the lid in the state, and ends where one solve over both spans ends.
+
+    The entropy gradient at the core boundary is -9e-9 J/kg/K/m. A relative error of 1e-10 in it
+    changes the entropy over the bottom cell of 258 km by 2e-13 J/kg/K, below the spacing of the
+    entropy values, so its limit is 1e-8. An error of the restart gradient reaches the end by half.
+    """
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS
 
@@ -346,9 +528,10 @@ def test_a_chained_solve_on_the_stratified_core_carries_the_shell(eos):
         chained._S0[chained._n_stag + 2 : n_core], prev[chained._n_stag + 2 : n_core]
     )
     chained.solve()
-    np.testing.assert_allclose(
-        chained._solution.y[:n_core, -1], single._solution.y[:n_core, -1], rtol=1e-10
-    )
+    end, want = (s._solution.y[:n_core, -1] for s in (chained, single))
+    slot = chained._n_stag
+    np.testing.assert_allclose(np.delete(end, slot), np.delete(want, slot), rtol=1e-10)
+    assert end[slot] == pytest.approx(want[slot], rel=1e-8, abs=0.0)
 
 
 def test_a_time_set_after_the_entropy_reaches_the_output(eos):
@@ -455,21 +638,26 @@ _SETTINGS = dict(deadline=None, suppress_health_check=[HealthCheck.function_scop
 
 def _accepted(delta, E, t):
     """The inputs ``set_initial_lid`` takes: a time NaN or finite and >= 0, with a finite lid
-    > 0 only for a NaN time, or (0, 0)."""
+    of at least half of ``LID_DELTA_FLOOR`` only for a NaN time, or (0, 0)."""
     values = (delta, E, t)
     if not all(isinstance(v, (float, int)) and not isinstance(v, bool) for v in values):
         return False
     if any(isinstance(v, int) and abs(v) > 1e308 for v in values):
         return False
     time_ok = math.isnan(t) or (math.isfinite(t) and t >= 0.0)
-    live = math.isfinite(delta) and math.isfinite(E) and delta > 0.0 and math.isnan(t)
+    thick = 0.5 * sl.LID_DELTA_FLOOR <= delta < math.inf
+    live = thick and math.isfinite(E) and math.isnan(t)
     return time_ok and (live or (delta == 0 and E == 0))
 
 
-@given(delta=_FINITE.filter(lambda d: d > 0.0), E=_FINITE)
+@given(
+    delta=st.floats(min_value=0.5 * sl.LID_DELTA_FLOOR, allow_nan=False, allow_infinity=False),
+    E=_FINITE,
+)
+@example(delta=math.nextafter(sl.LID_DELTA_FLOOR, 0.0), E=0.0)
 @settings(max_examples=60, **_SETTINGS)
 def test_setter_takes_a_live_lid_and_clears_the_time(eos, delta, E):
-    """Every finite lid > 0 starts with its values and clears a stored hand-over time."""
+    """Every finite lid of at least half the floor starts with its values and clears a stored time."""
     s = _setter_solver(eos)
     s.set_initial_lid(delta, E)
     assert s._lid_init == (delta, E)
@@ -500,6 +688,8 @@ _ANY = st.one_of(
 @example(delta=1.0, E=1.0, t=10**400)
 @example(delta=None, E=None, t=10**400)
 @example(delta=None, E=None, t=3.0)
+@example(delta=0.499 * sl.LID_DELTA_FLOOR, E=0.0, t=float('nan'))
+@example(delta=5e-324, E=0.0, t=float('nan'))
 @settings(max_examples=300, **_SETTINGS)
 def test_setter_refuses_every_other_input(eos, delta, E, t):
     """Any other input raises a ValueError and leaves the stored lid, the state and the time."""
@@ -574,7 +764,8 @@ def test_a_carried_lid_above_the_growth_stop_is_refused_before_any_change(eos):
 
 
 def test_reset_onto_a_thinner_top_cell_refuses_the_carried_lid(eos):
-    """A real reset of the mesh: a lid near the old growth stop does not fit the new cell."""
+    """A real reset of the mesh: a lid near the old growth stop does not fit the new cell. The
+    report of the reset has no surface to give for a lid that the next call refuses."""
     s = _solver(eos)
     d = 0.999 * sl.LID_CAP_FRAC * s._lid_h_top
     E, _ = _phantom_energy(s, d, 0.5 * (s._lid_T_sol + 300.0))
@@ -585,6 +776,7 @@ def test_reset_onto_a_thinner_top_cell_refuses_the_carried_lid(eos):
     mesh = s.parameters.mesh
     mesh.inner_radius += 0.2 * (mesh.outer_radius - mesh.inner_radius)
     s.reset()
+    assert np.isnan(s.lid_structure_change).all()
     with pytest.raises(ValueError, match='growth stop'):
         s.set_initial_entropy(3050.0)
 
@@ -886,7 +1078,7 @@ def test_lid_above_the_growth_stop_fails_the_step_check(eos):
         s.set_initial_entropy(3050.0)
     assert f'{d:.6g} m' in str(err.value)
     assert f'{sl.LID_CAP_FRAC * s._lid_h_top:.6g} m' in str(err.value)
-    s._check_lid_size = lambda *args: None
+    s._check_lid_start = lambda *args: None
     s.set_initial_entropy(3050.0)
     with pytest.raises(RuntimeError, match='lid invariant violated at step 0') as err:
         s.solve()
@@ -1043,6 +1235,8 @@ def test_outputs_and_netcdf(eos, tmp_path):
     on = _solver(eos)
     on.solve()
     out = on.get_state()
+    out.lid_remnant_time, out.lid_remnant_heat, out.lid_remnant_nodes = 0.25, 3.0e6, 7
+    out.lid_lost, out.lid_lost_heat = 2, 4.0e6
     ev = on._lid_last
     assert out.lid_delta == pytest.approx(on._solution.y[-2, -1], rel=1e-15)
     assert out.lid_T_surface < out.lid_T_mean < out.lid_T_base
@@ -1058,7 +1252,16 @@ def test_outputs_and_netcdf(eos, tmp_path):
     for o, name in ((out, 'on.nc'), (out_off, 'off.nc')):
         o.to_netcdf(tmp_path / name, time=1.0)
     with netCDF4.Dataset(tmp_path / 'on.nc') as ds:
-        assert float(ds['lid_delta'][...]) == pytest.approx(out.lid_delta, rel=1e-12)
+        for key in (
+            'delta',
+            'remnant_nodes',
+            'remnant_time',
+            'remnant_heat',
+            'lost',
+            'lost_heat',
+        ):
+            got = float(ds[f'lid_{key}'][...])
+            assert got == pytest.approx(getattr(out, f'lid_{key}'), rel=1e-12) and got > 0.0
     with netCDF4.Dataset(tmp_path / 'off.nc') as ds:
         assert 'lid_delta' not in ds.variables
 
@@ -1445,8 +1648,9 @@ def test_a_call_stopped_after_its_hand_over_holds_the_call_start(eos, method, st
 @pytest.mark.timeout(1800)
 def test_subsolidus_segment_caps_the_lid_atol(eos):
     """A rate-mode CVODE segment that starts below the solidus caps the atol of the lid states
-    like the column entries, at min(caller atol, 1e-8 / state scale); the solve completes and
-    the ledger closes. The hand-over root is held at -1 to keep the lid."""
+    like the column entries, at min(caller atol, 1e-8 / state scale), but that of the heat not
+    below its least value over the round-off; the solve completes and the ledger closes. The
+    hand-over root is held at -1 to keep the lid."""
     from aragog.solver import entropy_solver as es
 
     s = _solver(eos, end=1.0)
@@ -1470,9 +1674,13 @@ def test_subsolidus_segment_caps_the_lid_atol(eos):
     s._solve_cvode_segments, s._solve_cvode = segments_spy, cvode_spy
     s.solve()
     assert s._solution.status == 0 and s._solution.t[-1] == pytest.approx(1.0, rel=1e-12)
-    cap = es._SUBSOLIDUS_ATOL / np.asarray(s._build_nondim_scales().state_scale, float)
+    scales = s._build_nondim_scales()
+    cap = es._SUBSOLIDUS_ATOL / scales.state_scale
+    least = es._LID_HEAT_ATOL * abs(scales.state_offset[-1]) / scales.state_scale[-1]
+    assert least > cap[-1]
+    cap[-1] = least
     expected = np.minimum(seen['caller'][0], cap)
-    assert np.all(expected[-2:] < seen['caller'][0][-2:])
+    assert expected[-2] < seen['caller'][0][-2]
     assert seen['segment'] and all(
         np.array_equal(a[-2:], expected[-2:]) for a in seen['segment']
     )
@@ -1491,6 +1699,7 @@ def test_handover_leaves_exact_zero_lid_states(eos):
     build = s._build_nondim_scales
 
     def scales():
+        """Scales whose energy offset has an inexact round trip of 0."""
         sc = build()
         off, ss = sc.state_offset.copy(), sc.state_scale
         for k in range(1, 1000):
@@ -1641,7 +1850,7 @@ def _top_at(eos, dS, end=1.0, heating=None):
 
 @pytest.mark.parametrize('fault', ['_set_lid_open_reference', '_compute_step_energy_integrals'])
 def test_failed_solve_keeps_the_open_part_flux(eos, monkeypatch, fault):
-    """The accepted surface flux needs the reference temperature of the accepted call."""
+    """A failed solve restores both the initial melt temperature and the accepted flux."""
     from tests.test_lid_open_flux_instep import _open_solver
 
     solver = _open_solver(eos, G=10.0)

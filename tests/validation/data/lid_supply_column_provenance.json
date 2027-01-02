@@ -1,0 +1,7 @@
+{
+"source":"Accepted states of a separate Aragog integration with CVODE, 160 radial levels and a 1000 m top cell.",
+"transport":"Melt drag, face reconstruction within cells and thermal contact between melt and colder rock. The full temperature drop drives convection. All crystals remain on the lid.",
+"interval":"The first state at full cover through the first state after 100 yr. The front and thickness weights equal one throughout.",
+"units":{"age_yr":"Julian years since full cover","thickness_m":"m","q_b_W_m2":"W/m² into the lid by conduction","F_c_W_m2":"W/m² by convection and conduction in the cell","Lj_W_m2":"W/m² available from rising melt","dh":"J/kg from solidus to cell","rho":"kg/m³ in the cell volume balance","H":"J/kg from solidus to liquidus","dh_melt":"J/kg from solidus to 30% melt"},
+"comparison":"Integrate the front speed from the recorded fluxes. The column thickness is the reference. This comparison does not test the flux calculation or the response of the atmosphere."
+}

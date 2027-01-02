@@ -1,15 +1,4 @@
-"""Tests of the open part of a live lid per total area at the in-step lid weight.
-
-Under the prescribed flux boundary with a live lid the surface loses
-``F_top = w F_s + A_open``, with the open part per total area
-``A_open = F_atm - w L + (1 - w) G_eff(w) dT_m`` and
-``G_eff(w) = G F' / (F' + w G_l + (1 - w) G)`` at the lid weight ``w`` of each evaluation
-(``aragog.surface_lid.open_part_total``). So
-``F_top = F_atm + w (F_s - L) + (1 - w) G_eff(w) dT_m``. ``L`` is the lid flux of the call
-balance [W/m^2], ``F'`` the slope of the atmosphere flux with the surface temperature, ``G`` the
-skin conductance of the open surface and ``G_l`` the lid conductance [W/m^2/K];
-``dT_m = T_m - T_m0`` [K] is the rise of ``T_m = max(T_node, T_b)`` since the call start.
-"""
+"""Atmosphere flux and conductive heat supply at fixed and variable lid cover."""
 
 from __future__ import annotations
 
@@ -23,7 +12,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from aragog import surface_lid as sl
-from aragog.solver.entropy_solver import SECS_PER_YEAR
+from aragog.lid_balance import SurfaceLaw, at_cover
 from tests import test_lid_open_flux_instep as instep
 from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
@@ -51,9 +40,10 @@ def _g_eff(w, Fp=FP, G=G_SKIN, Gl=G_LID):
 
 def _lid_call(w, F_open_total, F_grid=-200.0, T_s=500.0):
     """``lid_rates`` of a 1 m lid of constant properties held at ``T_s`` [K], weight ``w``."""
-    T_b, k = 1400.0, 3.0
+    # fixed_surface_state uses hypot(delta, delta_floor) for its conduction length.
+    T_b, k = 1400.0, G_LID * np.hypot(1.0, sl.LID_DELTA_FLOOR)
     hv = sl.LidEnthalpy.linear(3000.0, 1200.0, T_b, 0.0)
-    E = hv.profile_heat(0.5, T_s, T_b)
+    E = hv.profile_heat(0.0, T_s, T_b)
     surf = sl.fixed_surface_state(1.0, E, T_b, k, T_s, sl.LID_DELTA_FLOOR, hv)
     rates = sl.lid_rates(
         delta=1.0,
@@ -75,23 +65,28 @@ def _lid_call(w, F_open_total, F_grid=-200.0, T_s=500.0):
     return rates, float(surf.F_s)
 
 
-# --- 1. the energy sum ---------------------------------------------------------------------
+OFFSET = 75.0  # base temperature minus the reference temperature [K]
+
+
+def _fixed(w, excess, flux=-200.0, slope=FP):
+    """Fluxes at fixed cover for a linear lid profile and melt excess [K]."""
+    law = SurfaceLaw(flux, slope, G_SKIN, OFFSET, excess, 1.0, 1.0, 1.0)
+    return at_cover(law, G_LID, w)
 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('w', W_SET)
 def test_the_surface_loss_closes_the_energy_sum_at_every_weight(w):
-    """``F_top = F_atm + w (F_s - L) + (1 - w) G_eff(w) dT_m`` to 1e-12 relative at each
-    weight, with ``F_s`` of the lid state; the row form ``w F_s + (1 - w) F_atm`` misses it."""
-    F_atm, L, dT_m = -200.0, 150.0, 7.5
-    A = sl.open_part_total(w, F_atm, L, FP, G_SKIN, G_LID, dT_m)
-    rates, F_s = _lid_call(w, A, F_grid=F_atm)
-    want = F_atm + w * (F_s - L) + (1.0 - w) * _g_eff(w) * dT_m
-    assert rates.F_top == pytest.approx(want, rel=1e-12, abs=1e-12 * abs(F_atm))
-    row, _ = _lid_call(w, None, F_grid=F_atm)
-    assert abs(row.F_top - want) > 1e-6 * abs(want)
-    # the fluid flux keeps the conservation of lid_rates with the new surface loss
+    """The area sum and the atmosphere equation give the same total loss."""
+    sol = _fixed(w, 7.5)
+    rates, lid = _lid_call(w, sol.open, T_s=1400.0 - sol.drop)
+    want = _call_balance(w, 7.5)[1]
+    assert lid == pytest.approx(sol.lid, rel=1e-12)
+    assert rates.F_top == pytest.approx(want, rel=1e-12, abs=2e-10)
+    row, _ = _lid_call(w, None, T_s=1400.0 - sol.drop)
+    if w < 1.0 - 1e-12:
+        assert abs(row.F_top - want) > 1e-6 * abs(want)
     assert rates.F_fluid - rates.F_top == pytest.approx(row.F_fluid - row.F_top, rel=1e-12)
 
 
@@ -99,13 +94,13 @@ def test_the_surface_loss_closes_the_energy_sum_at_every_weight(w):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('w', W_SET)
 def test_a_lid_at_its_call_flux_and_no_rise_loses_the_atmosphere_flux(w):
-    """With ``F_s = L`` and ``dT_m = 0`` the surface loses ``F_atm`` at every weight."""
-    F_atm = 1234.5
-    _, F_s = _lid_call(0.5, None)
-    A = sl.open_part_total(w, F_atm, F_s, FP, G_SKIN, G_LID, 0.0)
-    rates, _ = _lid_call(w, A, F_grid=F_atm)
-    assert rates.F_top == pytest.approx(F_atm, rel=1e-12)
-    assert abs(_lid_call(w, None, F_grid=F_atm)[0].F_top - F_atm) > 1.0 or w == 0.0
+    """At a consistent starting point the flux equals the measured atmosphere flux."""
+    lid, skin = G_LID * OFFSET, G_SKIN * (OFFSET + 7.5)
+    flux = w * lid + (1.0 - w) * skin
+    sol = _fixed(w, 7.5, flux=flux)
+    assert sol.open == pytest.approx(flux - w * lid, rel=1e-12, abs=1e-12)
+    rates, _ = _lid_call(w, sol.open, F_grid=flux, T_s=1400.0 - OFFSET)
+    assert rates.F_top == pytest.approx(flux, rel=1e-12)
 
 
 @pytest.mark.unit
@@ -120,15 +115,12 @@ def test_without_the_open_total_lid_rates_keeps_the_grid_form():
 # --- 2. the response against the call balance --------------------------------------------
 
 
-def _call_balance(w, dT_m, F_atm=-200.0, L=150.0, Fp=FP, G=G_SKIN, Gl=G_LID):
-    """``(dT_s, F)`` of the linear call balance of the surface at weight ``w``.
-
-    The atmosphere takes ``F_atm + F' dT_s``; the lid area gives ``w (L - G_l dT_s)``, the
-    open skin ``(F_atm - w L) + (1 - w) G (dT_m - dT_s)``. Solved as a 2 x 2 system.
-    """
-    A = np.array([[-Fp, 1.0], [w * Gl + (1.0 - w) * G, 1.0]])
-    b = np.array([F_atm, F_atm + (1.0 - w) * G * dT_m])
-    return np.linalg.solve(A, b)
+def _call_balance(w, excess, flux=-200.0, slope=FP, skin=G_SKIN, lid=G_LID):
+    """Solve for the rise above the reference temperature [K] and total flux [W/m²]."""
+    a = w * lid + (1.0 - w) * skin
+    return np.linalg.solve(
+        [[-slope, 1.0], [a, 1.0]], [flux, a * OFFSET + (1.0 - w) * skin * excess]
+    )
 
 
 @pytest.mark.unit
@@ -143,7 +135,8 @@ def test_the_response_is_the_slope_of_the_call_balance(w):
     assert oracle == pytest.approx((1.0 - w) * _g_eff(w), rel=1e-6)
 
     def F_top(d):
-        return _lid_call(w, sl.open_part_total(w, -200.0, 150.0, FP, G_SKIN, G_LID, d))[0].F_top
+        """Return the loss per total area [W/m²]."""
+        return _fixed(w, d).net
 
     code = (F_top(dT_m + h) - F_top(dT_m - h)) / (2.0 * h)
     assert code == pytest.approx(oracle, rel=1e-6)
@@ -162,38 +155,33 @@ def test_the_surface_warming_of_the_balance_is_the_response_over_the_slope():
     along its own slope, not the skin conductance."""
     for w in np.linspace(0.0, 1.0, 11):
         dT_s, F = _call_balance(w, 10.0)
-        assert FP * dT_s == pytest.approx((1.0 - w) * _g_eff(w) * 10.0, rel=1e-12, abs=1e-12)
+        rise = dT_s - _call_balance(w, 0.0)[0]
+        assert FP * rise == pytest.approx((1.0 - w) * _g_eff(w) * 10.0, rel=1e-12, abs=1e-12)
         assert F == pytest.approx(-200.0 + FP * dT_s, rel=1e-12)
 
 
 @pytest.mark.unit
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_open_part_closes_the_energy_sum_and_follows_the_call_balance(validation_plot):
-    """Across the lid weight, ``F_top`` of ``lid_rates`` with ``open_part_total`` is the energy
-    sum ``F_atm + w (F_s - L) + (1 - w) G_eff(w) dT_m`` (rel 1e-12), and its slope in ``dT_m``
-    is the slope of the linear call balance (rel 1e-6). The row form ``w F_s + (1 - w) F_atm``
-    and the response at the row weight ``(1 - w) G_eff(w_r)`` fall outside."""
-    F_atm, L, dT_m, h = -200.0, 150.0, 7.5, 1e-3
+def test_the_open_part_follows_the_call_balance(validation_plot):
+    """Check flux and response at fixed cover against the two linear equations."""
+    F_atm, dT_m, h = -200.0, 7.5, 1e-3
     ws = np.linspace(0.0, 1.0, 11)
     sums = []
     for w in ws:
-        rates, F_s = _lid_call(w, sl.open_part_total(w, F_atm, L, FP, G_SKIN, G_LID, dT_m))
-        want = F_atm + w * (F_s - L) + (1.0 - w) * _g_eff(w) * dT_m
-        assert abs(rates.F_top - want) <= 1e-12 * abs(F_atm)
-        row = _lid_call(w, None)[0].F_top
+        sol = _fixed(w, dT_m)
+        want = _call_balance(w, dT_m)[1]
+        assert abs(sol.net - want) <= 1e-12 * abs(F_atm)
+        row = w * sol.lid + (1.0 - w) * F_atm
         if w < 1.0:
             assert abs(row - want) > 1e-6 * abs(want)
-        sums.append((rates.F_top, want, row))
+        sums.append((sol.net, want, row))
     sums = np.array(sums)
-
-    def F_top(w, d):
-        return _lid_call(w, sl.open_part_total(w, F_atm, L, FP, G_SKIN, G_LID, d))[0].F_top
 
     resp = []
     for w in ws:
         oracle = (_call_balance(w, dT_m + h)[1] - _call_balance(w, dT_m - h)[1]) / (2.0 * h)
-        code = (F_top(w, dT_m + h) - F_top(w, dT_m - h)) / (2.0 * h)
+        code = (_fixed(w, dT_m + h).net - _fixed(w, dT_m - h).net) / (2.0 * h)
         assert code == pytest.approx(oracle, rel=1e-6, abs=1e-9)
         row = (1.0 - w) * _g_eff(W_ROW)
         if 0.0 < w < 1.0 and abs(w - W_ROW) > 1e-12:
@@ -204,28 +192,31 @@ def test_the_open_part_closes_the_energy_sum_and_follows_the_call_balance(valida
     assert err <= 1.0
 
     def figure():
+        """Compare loss and derivative as the lid closes."""
         import matplotlib.pyplot as plt
 
-        fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.0, 3.8))
-        a1.plot(ws, sums[:, 1], color='C0', label='energy sum')
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(10.5, 5.0))
+        a1.plot(ws, sums[:, 1], color='C0', label='call balance')
         a1.plot(ws, sums[:, 0], 'o', ms=4, mfc='none', color='C1', label='code')
-        a1.plot(ws, sums[:, 2], '--', color='C2', label='w F_s + (1 - w) F_atm')
-        a1.set(xlabel='lid weight w', ylabel='F_top [W/m2]')
-        # the round-off difference is text: its value depends on the platform
-        a1.text(
-            0.97,
-            0.06,
-            f'largest miss / tol = {err:.1e}',
-            ha='right',
-            transform=a1.transAxes,
-        )
-        a1.legend(fontsize=8)
+        a1.plot(ws, sums[:, 2], '--', color='C2', label='fixed open flux')
+        a1.set(xlabel='Lid cover w', ylabel='Surface loss [W/m$^2$]')
+        a1.legend(loc='upper center', bbox_to_anchor=(0.5, -0.37))
         a2.plot(ws, resp[:, 1], color='C0', label='call balance')
         a2.plot(ws, resp[:, 0], 'o', ms=4, mfc='none', color='C1', label='code')
-        a2.plot(ws, resp[:, 2], '--', color='C2', label=f'G_eff at w = {W_ROW}')
-        a2.set(xlabel='lid weight w', ylabel='dF_top / dT_m [W/m2/K]')
-        a2.legend(fontsize=8)
-        fig.tight_layout()
+        a2.plot(ws, resp[:, 2], '--', color='C2', label=f'fixed response at w = {W_ROW}')
+        a2.set(xlabel='Lid cover w', ylabel='Flux response [W/m$^2$/K]')
+        a2.legend(loc='upper center', bbox_to_anchor=(0.5, -0.37))
+        fig.subplots_adjust(bottom=0.43, top=0.94, left=0.12, right=0.98, wspace=0.42)
+        fig.canvas.draw()
+        for ax in fig.axes:
+            labels = [ax.xaxis.label, ax.yaxis.label, *ax.texts, ax.get_legend()]
+            legend = ax.get_legend().get_window_extent()
+            assert not legend.overlaps(ax.xaxis.label.get_window_extent())
+            for line in ax.lines:
+                xy = ax.transData.transform(line.get_xydata())
+                for label in labels:
+                    box = label.get_window_extent().padded(line.get_markersize())
+                    assert not any(box.contains(x, y) for x, y in xy)
         return fig
 
     validation_plot(figure, 'surface_lid_open_part_in_step')
@@ -234,18 +225,29 @@ def test_the_open_part_closes_the_energy_sum_and_follows_the_call_balance(valida
 # --- 3. limits and bounds ------------------------------------------------------------------
 
 
+def _melt_response(w, Fp, G, Gl):
+    """Extra surface loss per K of warmer melt and per open area [W/m^2/K] at a fixed cover."""
+    loss = [
+        at_cover(SurfaceLaw(0.0, Fp, G, 0.0, excess, 0.0, 1.0, 1.0), Gl, w).net
+        for excess in (0.0, 1.0)
+    ]
+    return (loss[1] - loss[0]) / (1.0 - w)
+
+
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_the_open_conductance_at_the_ends_of_the_weight():
-    """``G_eff(0) = G F' / (F' + G)``, ``G_eff(1) = G F' / (F' + G_l)``; 0 for ``F' = 0``."""
-    assert sl.open_conductance(0.0, FP, G_SKIN, G_LID) == pytest.approx(
+def test_the_melt_response_at_the_ends_of_the_cover():
+    """``G F' / (F' + G)`` without a lid, ``G F' / (F' + G_l)`` near full cover, 0 for ``F' = 0``."""
+    assert _melt_response(0.0, FP, G_SKIN, G_LID) == pytest.approx(
         G_SKIN * FP / (FP + G_SKIN), rel=1e-15
     )
-    assert sl.open_conductance(1.0, FP, G_SKIN, G_LID) == pytest.approx(
-        G_SKIN * FP / (FP + G_LID), rel=1e-15
+    w = 1.0 - 1e-9
+    assert _melt_response(w, FP, G_SKIN, G_LID) == pytest.approx(
+        G_SKIN * FP / (FP + G_LID), rel=1e-7
     )
-    assert sl.open_conductance(1.0, 0.0, G_SKIN, 0.0) == 0.0
-    assert sl.open_conductance(0.3, 0.0, G_SKIN, G_LID) == 0.0
+    assert (
+        _melt_response(0.0, 0.0, G_SKIN, 0.0) == _melt_response(0.3, 0.0, G_SKIN, G_LID) == 0.0
+    )
 
 
 @pytest.mark.unit
@@ -257,60 +259,49 @@ def test_the_open_conductance_at_the_ends_of_the_weight():
     frac=st.floats(0.0, 1.0),
     flip=st.booleans(),
 )
-def test_the_open_conductance_is_bounded_and_monotonic_in_the_weight(Fp, G, frac, flip):
-    """``0 < G_eff <= G`` for ``F' > 0``, and ``G_eff`` moves in ``w`` with the sign of
+def test_the_melt_response_is_bounded_and_monotonic_in_the_cover(Fp, G, frac, flip):
+    """The response is above 0 and at most ``G``, and it moves in ``w`` with the sign of
     ``G - G_l`` (rising for the physical ``G_l <= G``)."""
     Gl = G * frac if not flip else G * (1.0 + 10.0 * frac)
-    w = np.linspace(0.0, 1.0, 41)
-    g = np.array([sl.open_conductance(float(x), Fp, G, Gl) for x in w])
-    assert np.all(g > 0.0) and np.all(g <= G * (1.0 + 1e-15))
+    w = np.linspace(0.0, 0.975, 40)
+    g = np.array([_melt_response(float(x), Fp, G, Gl) for x in w])
+    assert np.all(g > 0.0) and np.all(g <= G * (1.0 + 1e-13))
     step = np.diff(g) * np.sign(G - Gl)
-    assert np.all(step >= -1e-15 * G)
+    assert np.all(step >= -1e-13 * G)
 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_the_open_part_is_continuous_at_full_lid_weight():
-    """``A_open`` is ``F_atm - L`` at ``w = 1`` and tends to it as ``w -> 1``; the start
-    value per open area ``(F_atm - w L) / (1 - w)`` grows without bound there."""
-    F_atm, L, dT_m = -200.0, 150.0, 25.0
-    at_one = sl.open_part_total(1.0, F_atm, L, FP, G_SKIN, G_LID, dT_m)
-    assert at_one == F_atm - L
+    """The exposed melt loses no heat at full cover, even with a nonzero slope."""
+    assert _fixed(1.0, 25.0).open == 0.0
+    limit = G_SKIN * (25.0 + (FP * OFFSET - 200.0) / (FP + G_LID))
     for eps in (1e-3, 1e-6, 1e-9, 1e-12):
-        A = sl.open_part_total(1.0 - eps, F_atm, L, FP, G_SKIN, G_LID, dT_m)
-        assert abs(A - at_one) <= eps * (abs(L) + G_SKIN * abs(dT_m)) * (1.0 + 1e-6)
-    assert abs((F_atm - (1.0 - 1e-12) * L) / 1e-12) > 1e12
-
-
-# --- 4. JAX --------------------------------------------------------------------------------
+        w = 1.0 - eps
+        sol = _fixed(w, 25.0)
+        assert 0.0 < sol.open <= (1.0 - w) * limit
+        assert sol.open / (1.0 - w) == pytest.approx(G_SKIN * (25.0 + sol.drop), rel=1e-12)
 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_the_jax_open_part_equals_numpy_and_has_a_finite_gradient_at_full_weight():
-    """The JAX ``open_part_total`` equals NumPy (rel 1e-14); its gradient in ``w`` is finite at
-    ``w = 1`` and ``1 - 1e-12`` and equals ``-L - G F' / (F' + G_l) dT_m`` at ``w = 1``."""
+    """The derivative at full cover is minus the heat flux per open area."""
     jax = pytest.importorskip('jax')
-    from aragog.jax import surface_lid as jl
+    jax.config.update('jax_enable_x64', True)
+    for p in (0.0, FP):
 
-    F_atm, L, dT_m = -200.0, 150.0, 25.0
+        def exposed(w, slope=p):
+            """Heat loss through melt [W/m²] for differentiation with respect to cover."""
+            return _fixed(w, 25.0, slope=slope).open
 
-    def A(w):
-        return jl.open_part_total(w, F_atm, L, FP, G_SKIN, G_LID, dT_m)
-
-    for w in (0.0, 0.3, W_ROW, 1.0 - 1e-12, 1.0):
-        assert float(A(w)) == pytest.approx(
-            sl.open_part_total(w, F_atm, L, FP, G_SKIN, G_LID, dT_m), rel=1e-14
-        )
-    grads = [float(jax.grad(A)(w)) for w in (1.0, 1.0 - 1e-12)]
-    assert all(math.isfinite(g) for g in grads)
-    want = -L - G_SKIN * FP / (FP + G_LID) * dT_m
-    assert grads[0] == pytest.approx(want, rel=1e-12)
-    assert grads[1] == pytest.approx(want, rel=1e-9)
-    assert (
-        float(jax.grad(lambda w: jl.open_part_total(w, F_atm, L, 0.0, G_SKIN, 0.0, dT_m))(1.0))
-        == -L
-    )
+        for w in (0.0, 0.3, W_ROW, 1.0 - 1.0e-12, 1.0):
+            shift, _ = _call_balance(w, 25.0, slope=p)
+            want = (1.0 - w) * G_SKIN * (OFFSET + 25.0 - shift)
+            assert float(jax.jit(exposed)(w)) == pytest.approx(want, rel=1.0e-14)
+        expected = -G_SKIN * (25.0 + (p * OFFSET - 200.0) / (p + G_LID))
+        assert float(jax.grad(exposed)(1.0)) == pytest.approx(expected, rel=1.0e-12)
+        assert float(jax.grad(exposed)(1.0 - 1.0e-12)) == pytest.approx(expected, rel=1.0e-9)
 
 
 @pytest.mark.unit
@@ -341,6 +332,7 @@ _BASE = dict(
     equilibrium_temperature=273.0,
     core_heat_capacity=880.0,
     core_bc='quasi_steady',
+    surface_temperature=500.0,
 )
 _NOT_FINITE = st.sampled_from([math.nan, math.inf, -math.inf])
 _NOT_A_NUMBER = st.one_of(st.booleans(), st.text(max_size=3))
@@ -447,6 +439,19 @@ def test_a_config_file_with_the_open_fields_restores_them(tmp_path):
         assert tuple(getattr(bc, n) for n in FIELDS) == values
     dumped = dataclasses.asdict(p)['boundary_conditions']
     assert tuple(dumped[n] for n in FIELDS) == values
+    assert p.boundary_conditions.open_surface_range is None
+    path.write_text(text.replace(head, head + body + 'open_surface_range = [0.0125, 0.006]\n'))
+    assert list(Parameters.from_file(str(path)).boundary_conditions.open_surface_range) == [
+        0.0125,
+        0.006,
+    ]
+    path.write_text(text.replace(head, head + body + 'open_surface_range = [0.0125, -0.006]\n'))
+    with pytest.raises(ValueError, match='open_surface_range must be'):
+        Parameters.from_file(str(path))
+    bare = body.replace('surface_temperature = 800.0\n', '').replace('= 48.43', '= 0.0')
+    path.write_text(text.replace(head, head + bare + 'open_surface_range = [0.0125, 0.006]\n'))
+    with pytest.raises(ValueError, match='and surface_temperature'):
+        Parameters.from_file(str(path))
     path.write_text(text.replace(head, head + body.replace('open_lid_flux = -3.25\n', '')))
     with pytest.raises(ValueError, match='missing open_lid_flux'):
         Parameters.from_file(str(path))
@@ -464,16 +469,6 @@ def _solvers(eos, end=1.0):
     return _solver(eos, **kw, lid_delta_on=1.0, **OPEN), _solver(eos, **kw, lid_delta_on=1.0)
 
 
-def _T_m(ref, y):
-    """``(w, F_s, T_m)`` of the state ``y`` from the solver without the open fields."""
-    _, _, w, T_node, T_b = _eval(ref, y)
-    return w, float(ref._lid_last.surf.F_s), max(T_node, T_b)
-
-
-def _identity(w, F_s, dT_m):
-    return F_ATM + w * (F_s - L_CALL) + (1.0 - w) * _g_eff(w) * dT_m
-
-
 @pytest.fixture(scope='class')
 def eos():
     """An EOS copy per test class."""
@@ -485,73 +480,46 @@ def eos():
 class TestOpenTotalSolver:
     @pytest.mark.physics_invariant
     def test_the_right_hand_side_loses_the_energy_sum(self, eos):
-        """At states of lid weight 1, near 1 and in (0, 1), the surface loss of the right-hand
-        side is ``F_atm + w (F_s - L) + (1 - w) G_eff(w) dT_m`` (rel 1e-12)."""
+        """Check full, partial and zero cover against an independent energy balance."""
         s, ref = _solvers(eos)
-        y0 = _state(ref, 100.0)
-        T_m0 = _T_m(ref, y0)[2]
-        s._set_lid_open_reference(y0)
-        ws = []
-        for dS, flat in (
-            (10.0, False),
-            (20.0, False),
-            (80.0, True),
-            (90.0, True),
-            (120.0, True),
-        ):
-            y = _state(ref, dS, flat=flat)
-            w, F_s, T_m = _T_m(ref, y)
-            F_top = _eval(s, y)[1]
-            want = _identity(w, F_s, T_m - T_m0)
-            assert F_top == pytest.approx(want, rel=1e-12, abs=1e-12 * abs(F_ATM))
-            ws.append(w)
-        assert ws[0] == 1.0 and 1.0 - 1e-9 < ws[1] < 1.0 and 0.1 < min(ws[2:4]) < 0.95
+        # a lid with a surface of 500 K has no profile below a partial cover, one of 1200 K has
+        ws = [
+            instep._check_balance(s, _state(ref, gap, T_s=T_s))[2]
+            for gap, T_s in (
+                (10.0, 500.0),
+                (20.0, 500.0),
+                (40.0, 1200.0),
+                (80.0, 500.0),
+                (120.0, 500.0),
+            )
+        ]
+        s._dSdt_single(0.0, _state(ref, 40.0, T_s=1200.0))
+        assert s._lid_last.surf.clipped == 0 and s._lid_last.surface.margin > 0.0
+        assert ws[0] == 1.0 and 1.0 - 1e-9 < ws[1] < 1.0
+        assert 0.01 < ws[2] < 0.9 and 0.0 < ws[3] < 1e-6 and ws[4] == 0.0
 
     @pytest.mark.usefixtures('keep_energy_trace')
     @pytest.mark.physics_invariant
     def test_the_booked_surface_energy_closes_the_energy_sum(self, eos):
-        """The booked surface integral of a call is the trapezoid, over the accepted states,
-        of ``F_atm + w (F_s - L) + (1 - w) G_eff(w) dT_m`` (rel 1e-6), with ``T_m0`` of the
-        start state; the response term is not negligible."""
+        """Recompute the heat at each accepted node from the two surface equations."""
         s, ref = _solvers(eos, end=20.0)
-        y0 = _state(ref, 100.0)
-        s._S0 = y0.copy()
+        s._S0 = _state(ref, 100.0)
         s.solve()
-        sol = s._solution
-        assert sol.success
-        t, Y = sol.get('energy_trace') or (sol.t, sol.y)
-        t, Y = np.asarray(t, dtype=float), np.asarray(Y, dtype=float)
-        assert t.size >= 3
-        T_m0 = _T_m(ref, y0)[2]
-        loss, response = [], []
-        for yi in Y.T:
-            w, F_s, T_m = _T_m(ref, yi)
-            loss.append(_identity(w, F_s, T_m - T_m0))
-            response.append((1.0 - w) * _g_eff(w) * (T_m - T_m0))
-        A = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
-        dt = np.diff(t) * SECS_PER_YEAR
-
-        def trap(values):
-            p = -np.asarray(values) * A
-            return float(np.sum(0.5 * (p[:-1] + p[1:]) * dt))
-
-        total = trap(loss)
-        assert abs(sol.energy_integrals['F_int'] - total) <= 1e-6 * abs(total)
-        assert abs(trap(response)) > 1e-4 * abs(total)
+        instep._check_integral(s)
 
     @pytest.mark.physics_invariant
     def test_jax_right_hand_side_equals_numpy(self, eos):
-        """At states with ``w`` in (0, 1) and ``dT_m != 0`` the JAX entropy rates equal NumPy
-        (rel 1e-12) and the lid rates too (rel 1e-9), and differ from the JAX rates without the
-        open fields."""
+        """Compare rates across the low-cover tail and the cutoff to bare melt."""
         s, ref = _solvers(eos)
         s._set_lid_open_reference(_state(ref, 100.0))
-        f1, f0 = instep.TestOpenFluxJax._rhs(s)[2], instep.TestOpenFluxJax._rhs(ref)[2]
-        n = s._n_stag
-        for dS in (90.0, 95.0, 105.0, 120.0):
+        f0, n, side = instep.TestOpenFluxJax._rhs(ref)[2], s._n_stag, 0
+        for dS in (40.0, 90.0, 95.0, 105.0, 110.0, 120.0):
             y = _state(ref, dS)
             want, _, w, T_node, T_b = _eval(s, y)
-            assert 0.0 < w < 1.0 and max(T_node, T_b) != s._lid_T_m0
+            assert 0.0 < w < 1.0 if dS < 120.0 else w == 0.0
+            assert max(T_node, T_b) != s._lid_T_m0
+            if s._lid_last.surface.side != side:  # closed at 40, open above it
+                side, f1 = s._lid_last.surface.side, instep.TestOpenFluxJax._rhs(s)[2]
             got = np.asarray(f1(y))
             np.testing.assert_allclose(got[:n], want[:n], rtol=1e-12, atol=0.0)
             np.testing.assert_allclose(got[-2:], want[-2:], rtol=1e-9)  # the lid rows
@@ -591,35 +559,21 @@ class TestOpenTotalSolver:
         assert abs(J1[top] - J0[top]) > 1e-3 * abs(J0[top])
 
 
-def _open_flux_stub(T_node, part=(150.0, 1.0, 1000.0, 2.0), T_m0=1490.0):
-    """A solver stand-in with the open-part fields, the top basic node and the start reference."""
-    from types import SimpleNamespace
-
-    basic = SimpleNamespace(temperature=lambda: np.array([T_node + 30.0, T_node]))
-    return SimpleNamespace(
-        _lid_open_part=lambda: part,
-        _lid_open_T_m0=lambda: T_m0,
-        state=SimpleNamespace(phase_basic=basic),
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('gap', [1.0, 40.0, 105.0])
+def test_the_solver_distinguishes_the_slope_and_skin_conductance(eos, gap):
+    """A swap changes the heat loss for melt above and below the base temperature."""
+    s, ref = _solvers(eos)
+    _, loss, w, node, base = instep._check_balance(s, _state(ref, gap))
+    gl = s._lid_k * max(sl.shape(s._lid_last.surf.s)[0], sl.LID_SLOPE_MIN)
+    a = w * min(gl, FP) + (1.0 - w) * FP
+    _, wrong = np.linalg.solve(
+        [[-G_SKIN, 1.0], [a, 1.0]],
+        [F_ATM, a * (base - 500.0) + (1.0 - w) * FP * max(node - base, 0.0)],
     )
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('T_node', 'dT_m'), [(1540.0, 50.0), (1400.0, -50.0)])
-def test_the_call_site_passes_the_fields_in_order_and_holds_the_node(T_node, dT_m):
-    """The solver passes (L, F', G, G_l) to open_part_total in that order, with
-    dT_m = max(T_node, T_b) - T_m0; at w = 0.9 with F' = 1 and G = 1000 W/m^2/K a swap of F' and G
-    moves the open part by tens of W/m^2."""
-    from aragog.solver.entropy_solver import EntropySolver
-
-    w, F_atm, T_b = 0.9, -200.0, 1440.0
-    got = EntropySolver._lid_open_flux(_open_flux_stub(T_node), w, F_atm, T_b)
-    want = sl.open_part_total(w, F_atm, 150.0, 1.0, 1000.0, 2.0, dT_m)
-    swapped = sl.open_part_total(w, F_atm, 150.0, 1000.0, 1.0, 2.0, dT_m)
-    assert got == pytest.approx(want, rel=1e-12)
-    assert abs(want - swapped) > 10.0  # the order is told apart by a wide margin
-    assert (
-        EntropySolver._lid_open_flux(_open_flux_stub(T_node, part=None), w, F_atm, T_b) is None
-    )
+    assert abs(loss - wrong) > 1.0
 
 
 @pytest.mark.unit

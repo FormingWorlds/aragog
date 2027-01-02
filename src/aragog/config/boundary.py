@@ -8,6 +8,8 @@ import numbers
 
 import attrs
 
+from aragog.surface_lid import LID_DELTA_FLOOR
+
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
 CORE_BC_MODES = ('quasi_steady', 'energy_balance', 'gradient', 'bower2018', 'core_module')
@@ -39,6 +41,22 @@ def _check_top_node_pair(instance, attribute, value) -> None:
 
 def _is_real(value) -> bool:
     return isinstance(value, numbers.Real) and not isinstance(value, bool)
+
+
+def check_lid_supply(enabled, retention, mush) -> None:
+    """Check the lid supply switch and the fraction of crystals retained on the lid.
+
+    Raises
+    ------
+    ValueError
+        For a non-Boolean switch, a fraction outside [0, 1] or a missing mush base.
+    """
+    if not isinstance(enabled, bool):
+        raise ValueError(f'lid_base_supply must be true or false, got {enabled!r}')
+    if not _is_real(retention) or not 0 <= retention <= 1:
+        raise ValueError(f'lid_crystal_retention must be a number in [0, 1], got {retention!r}')
+    if enabled and not mush:
+        raise ValueError('lid_base_supply needs lid_mush_base = true')
 
 
 def check_lid_mush_base(lid_mush_base, subgrid_lid) -> None:
@@ -177,6 +195,36 @@ def check_surface_temperature(value) -> None:
         raise ValueError(f'surface_temperature must be a finite number > 0, got {value!r}')
 
 
+def check_atmosphere_reference(slope, temperature) -> None:
+    """Require the atmosphere reference [K] for a positive flux slope [W/m²/K]."""
+    if slope is not None and slope > 0 and temperature is None:
+        raise ValueError('A positive open_surface_slope requires surface_temperature')
+
+
+def check_open_surface_range(value, open_part) -> None:
+    """Refuse an ``open_surface_range`` that is not None or a pair of finite numbers above 0,
+    the first below 1, or one without the open-part fields and the reference temperature
+    (``open_part`` false).
+
+    Raises
+    ------
+    ValueError
+        Naming the field and the value, or the missing fields.
+    """
+    if value is None:
+        return
+    pair = isinstance(value, (tuple, list)) and len(value) == 2
+    if not pair or not all(_is_real(v) and 0.0 < v < math.inf for v in value) or value[0] >= 1:
+        raise ValueError(
+            'open_surface_range must be 2 finite numbers > 0, the largest cooling (below 1) and '
+            f'warming relative to surface_temperature, got {value!r}'
+        )
+    if not open_part:
+        raise ValueError(
+            'open_surface_range needs the open-part fields and surface_temperature'
+        )
+
+
 def check_lid_surface(
     outer_boundary_condition,
     lid_mush_base,
@@ -184,13 +232,17 @@ def check_lid_surface(
     cap,
     slope,
     open_part=(None, None, None, None),
+    surface_range=None,
 ) -> None:
     """Run the checks of the held lid surface (flux cap and flux slope) and of the open-part
-    fields (:func:`check_open_part`); the held surface is :func:`held_lid_surface`."""
+    fields (:func:`check_open_part`, :func:`check_open_surface_range`); the held surface is
+    :func:`held_lid_surface`."""
     T_held = held_lid_surface(outer_boundary_condition, lid_mush_base, surface_temperature)
     check_lid_surface_flux_cap(cap, outer_boundary_condition, lid_mush_base, T_held)
     check_lid_surface_flux_slope(slope, cap)
     check_open_part(open_part, outer_boundary_condition, lid_mush_base)
+    check_atmosphere_reference(open_part[1], T_held)
+    check_open_surface_range(surface_range, open_part[0] is not None and T_held is not None)
 
 
 def check_subgrid_lid(
@@ -233,6 +285,12 @@ def check_subgrid_lid(
         raise ValueError(
             f'lid_delta_lo must be a finite number in (0, lid_delta_on = {lid_delta_on!r}), '
             f'got {lid_delta_lo!r}'
+        )
+    lo = 0.5 * lid_delta_on if lid_delta_lo is None else lid_delta_lo
+    if subgrid_lid and lo < LID_DELTA_FLOOR:
+        raise ValueError(
+            f'lid_delta_lo must be at least {LID_DELTA_FLOOR:g} m, the floor of the lid '
+            f'conduction, got {lo:.6g} m (default lid_delta_on / 2)'
         )
     if not isinstance(lid_handover_cells, numbers.Integral) or isinstance(
         lid_handover_cells, bool
@@ -281,7 +339,7 @@ def check_core_bc(core_bc: str, inner_boundary_condition: int, core_module_param
 class BoundaryConfig:
     """Boundary condition parameters.
 
-    Parameters
+    Attributes
     ----------
     outer_boundary_condition : int
         1: Grey-body, 2: Zahnle, 3: Atmodeller, 4: Prescribed flux, 5: Prescribed T
@@ -334,8 +392,7 @@ class BoundaryConfig:
         energy per area); ``aragog.surface_lid``. Off by default.
     lid_delta_on : float
         Quasi-steady crust thickness [m] above which the lid acts; a thinner crust is left to
-        the mesh. Must stay below 0.8 of the top-cell width, and below 0.7 of it with
-        ``lid_mush_base`` (checked at solver setup).
+        the mesh. Must stay below 0.8 of the top-cell width (checked at solver setup).
     lid_delta_lo : float or None
         Thickness [m] of the hidden (phantom) lid and of the melt-back stop; None gives
         ``lid_delta_on / 2``.
@@ -343,16 +400,21 @@ class BoundaryConfig:
         With ``phase_solid.rheology`` on and ``stress_closure_mode = 'lid'``, the lid hands
         over to the mesh when the lid-base isotherm reaches the face below this many top cells.
         Without the rheology the lid hands over when the top cell cools to its solidus, and the
-        hand-over does not use this field; with ``lid_mush_base`` the lid hands over at 0.7 of
-        the top-cell width with any closure and does not use it either; with another closure and
-        no mush base the lid never hands over.
+        hand-over does not use this field; with another closure or with ``lid_mush_base`` the lid
+        never hands over.
     lid_ra_crit : float
         Critical Rayleigh number of the boundary-layer flux under the lid [-].
     lid_mush_base : bool
-        With the solid rheology on: the lid base lies at the solidus, the mush gives the lid
-        the floor flux plus the boundary-layer flux, the top cell stays above the solidus and
-        the lid hands over at ``LID_HANDOVER_FRAC`` of the top cell. It needs
-        ``kappah_floor > 0`` and the entropy EOS tables. Off by default.
+        With solid rheology the base lies at the solidus over melt. The lid occupies at most
+        0.8 of the top cell. Solid cells below it conduct heat to the crystallisation front.
+        By default the mush supplies the floor flux plus the boundary-layer flux.
+        Requires entropy EOS tables and, unless the supply law is on, ``kappah_floor > 0``.
+        Off by default.
+    lid_base_supply : bool
+        Use conduction along the solidus, convection and the supply of rising melt.
+        Requires ``lid_mush_base``, gravitational separation and melt viscosity for drag.
+    lid_crystal_retention : float
+        Fraction in [0, 1] of the crystals that stay on the lid. The default is 1.
     lid_surface_flux_cap : float or None
         With the held lid surface (``surface_temperature`` below): the largest surface flux of the lid [W/m^2], the flux
         that the atmosphere gave the lid at that surface; the caller sets it between calls.
@@ -362,21 +424,23 @@ class BoundaryConfig:
         surface temperature. Above the cap the lid then carries ``C + F' (T_s - T_held)``, the flux
         the atmosphere gives at the warmer surface to first order. None or 0: the cap alone.
     open_lid_flux, open_surface_slope, open_skin_conductance, open_lid_conductance : float or None
-        With ``outer_boundary_condition = 4``, ``lid_mush_base`` and a live lid, set together:
-        the lid flux ``L`` of the call balance [W/m^2] (any sign), the slope ``F'`` of the
-        atmosphere flux with the surface temperature [W/m^2/K] (>= 0), the skin conductance
-        ``G`` [W/m^2/K] (> 0) and the lid conductance ``G_l`` [W/m^2/K] (>= 0). At the lid
-        weight ``w`` of each evaluation the open part, per total area, is
-        ``F_atm - w L + (1 - w) G_eff(w) (T_m - T_m0)`` with
-        ``G_eff(w) = G F' / (F' + w G_l + (1 - w) G)``, ``F_atm`` the flux value,
-        ``T_m = max(T_node, T_b)`` the top basic node held at least at the lid base and
-        ``T_m0`` its value at the call start (``aragog.surface_lid.open_part_total``). All
-        None: the open part carries ``(1 - w)`` times the flux value.
+        Set all four fields together for a flux boundary with a mush base. The row
+        gives the lid flux [W/m²], the atmosphere slope [W/m²/K], the skin conductance
+        [W/m²/K] and the lid conductance [W/m²/K]. The slope and lid conductance are
+        nonnegative. The skin conductance is positive. Each evaluation computes the
+        current lid flux and conductance from its profile. The exposed melt supplies
+        ``(1 - w) G (max(T_node, T_b) - T_s)`` per total area at the common surface
+        temperature. Without these fields its share is ``(1 - w)`` times the flux value.
+    open_surface_range : tuple of float or None
+        With the four fields: the largest cooling and warming of the surface in a call, relative
+        to ``surface_temperature`` [1]. The call ends early at the first of the two, because the
+        atmosphere flux is a straight line in the temperature only near its reference. None: no
+        limit.
     surface_temperature : float or None
-        Surface temperature [K] of the planet, held through a call; the caller sets it between
-        calls. With ``outer_boundary_condition = 4`` and ``lid_mush_base`` the lid is held at
-        it: the lid loses heat by conduction to this surface, and the flux value of the
-        boundary holds only for the part ``1 - w``. ``core_bc = 'core_module'`` takes the contrast across the shell of Thiriet et
+        Reference temperature [K] for the atmosphere flux. A positive slope requires
+        this temperature. Without the four fields a mush lid under a flux boundary
+        conducts to this temperature when given.
+        ``core_bc = 'core_module'`` takes the contrast across the shell of Thiriet et
         al. (2019) eq. 3 from the core to this surface, in any outer boundary mode except 5,
         which has its own surface temperature. None: the top cell's temperature stands in.
     """
@@ -403,6 +467,8 @@ class BoundaryConfig:
     lid_handover_cells: int = 3
     lid_ra_crit: float = 450.0
     lid_mush_base: bool = False
+    lid_base_supply: bool = False
+    lid_crystal_retention: float = 1.0
     lid_surface_flux_cap: float | None = None
     lid_surface_flux_slope: float | None = None
     surface_temperature: float | None = None
@@ -410,11 +476,13 @@ class BoundaryConfig:
     open_surface_slope: float | None = None
     open_skin_conductance: float | None = None
     open_lid_conductance: float | None = None
+    open_surface_range: tuple[float, float] | None = None
 
     def __attrs_post_init__(self) -> None:
         check_core_bc(self.core_bc, self.inner_boundary_condition, self.core_module_params)
         check_surface_temperature(self.surface_temperature)
         check_lid_mush_base(self.lid_mush_base, self.subgrid_lid)
+        check_lid_supply(self.lid_base_supply, self.lid_crystal_retention, self.lid_mush_base)
         check_lid_surface(
             self.outer_boundary_condition,
             self.lid_mush_base,
@@ -422,6 +490,7 @@ class BoundaryConfig:
             self.lid_surface_flux_cap,
             self.lid_surface_flux_slope,
             open_part_of(self),
+            self.open_surface_range,
         )
         check_subgrid_lid(
             self.subgrid_lid,

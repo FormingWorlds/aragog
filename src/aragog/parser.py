@@ -28,6 +28,7 @@ from typed_configparser import ConfigParser
 from aragog.config.boundary import (
     check_core_bc,
     check_lid_mush_base,
+    check_lid_supply,
     check_lid_surface,
     check_subgrid_lid,
     check_surface_temperature,
@@ -173,6 +174,8 @@ class _BoundaryConditionsParameters:
     lid_handover_cells: int = 3
     lid_ra_crit: float = 450.0
     lid_mush_base: bool = False
+    lid_base_supply: bool = False
+    lid_crystal_retention: float = 1.0
     lid_surface_flux_cap: float | None = None
     lid_surface_flux_slope: float | None = None
     # Surface temperature [K]: core_module shell contrast, and the held lid (BoundaryConfig).
@@ -182,6 +185,7 @@ class _BoundaryConditionsParameters:
     open_surface_slope: float | None = None
     open_skin_conductance: float | None = None
     open_lid_conductance: float | None = None
+    open_surface_range: tuple[float, float] | None = None  # cooling and warming [1]
 
     @property
     def lid_surface_temperature(self) -> float | None:
@@ -223,6 +227,7 @@ class _BoundaryConditionsParameters:
         check_core_bc(self.core_bc, self.inner_boundary_condition, self.core_module_params)
         check_top_node(self.top_node, self.core_bc)
         check_lid_mush_base(self.lid_mush_base, self.subgrid_lid)
+        check_lid_supply(self.lid_base_supply, self.lid_crystal_retention, self.lid_mush_base)
         check_surface_temperature(self.surface_temperature)
         check_lid_surface(
             self.outer_boundary_condition,
@@ -231,6 +236,7 @@ class _BoundaryConditionsParameters:
             self.lid_surface_flux_cap,
             self.lid_surface_flux_slope,
             open_part_of(self),
+            self.open_surface_range,
         )
         check_subgrid_lid(
             self.subgrid_lid,

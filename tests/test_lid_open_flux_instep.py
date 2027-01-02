@@ -1,17 +1,10 @@
-"""Tests of the in-step open-part flux of the sub-grid lid under the prescribed flux boundary.
-
-The open part carries, per total area, ``F_atm - w L + (1 - w) G_eff(w) (T_m - T_m0)``
-(``aragog.surface_lid.open_part_total``): ``T_m = max(T_node, T_b)`` the top basic node held at
-least at the lid base, and ``T_m0`` its value at the call start. These tests set ``L = F_atm``
-and ``F' = G = G_l = 2 G_eff``, so that the open part is ``(1 - w) (F_atm + G_eff dT_m)`` with
-a constant ``G_eff``; ``tests/test_lid_open_total.py`` tests the general form. The held lid
-surface is ``surface_temperature``.
-"""
+"""Heat flux through exposed melt and solid crust at a common surface temperature."""
 
 from __future__ import annotations
 
 import dataclasses
 import logging
+from contextlib import nullcontext
 
 import attrs
 import numpy as np
@@ -73,6 +66,7 @@ def test_normalize_runs_the_open_part_check():
     p = _build(core_bc='quasi_steady', outer_bc=4, inner_bc=2, n_nodes=10, outer_bc_value=1.0)
     p.boundary_conditions.subgrid_lid = True
     p.boundary_conditions.lid_mush_base = True
+    p.boundary_conditions.surface_temperature = 500.0
     for name, value in _open_fields(1.0, 0.5).items():
         setattr(p.boundary_conditions, name, value)
     p.boundary_conditions.normalize()
@@ -85,8 +79,7 @@ def test_normalize_runs_the_open_part_check():
 
 
 def _open_fields(F_atm, G):
-    """The 4 open-part fields that make the open part ``(1 - w) (F_atm + G dT_m)``: ``L =
-    F_atm`` and ``F' = G_skin = G_l = 2 G``, so ``G_eff = G`` at every weight; None for None."""
+    """Set equal skin and atmosphere conductances, or a flat atmosphere for G=0."""
     if G is None:
         return {}
     two = 2.0 * G if G > 0.0 else 1.0  # G = 0: F' = 0 and any skin conductance above 0
@@ -99,8 +92,7 @@ def _open_fields(F_atm, G):
 
 
 def _open_solver(eos, G=None, F_atm=-1.0, T_s=500.0, delta_on=1.0, end=1.0):
-    """A thin-shell lid solver on the flux boundary, held at ``T_s``, with the open part of
-    response ``G`` (:func:`_open_fields`)."""
+    """A thin shell with the atmosphere flux measured at T_s [K]."""
     return _solver(
         eos,
         end=end,
@@ -134,8 +126,7 @@ GAP_F_ATM, GAP_G_L = 200.0, 4.0  # atmosphere flux and lid conductance of the st
 
 
 def _gap_solver(eos, L, T_s=500.0):
-    """A thin-shell lid solver held at ``T_s`` with the open part of lid flux ``L``; the start
-    gap ``w (F_s0 - L)`` of its call is not 0."""
+    """Set the stored flux per lid area independently of the current profile."""
     return _solver(
         eos,
         end=1.0,
@@ -152,16 +143,44 @@ def _gap_solver(eos, L, T_s=500.0):
 
 
 def _clamped_gap(eos, T_s=1450.0):
-    """A start-gap solver in the clamp branch of the stored live-lid rows: a 2 cm lid with the
-    held surface ``T_s`` above the lid base ``T_b`` (about 9.6 K at 1450 K; the stored rows
-    0.14 and 0.005 K) and the top cell 2 J/kg/K above the solidus (``w`` about 0.94),
-    and ``L = G_l (T_b - T_s)`` as PROTEUS computes it; with its start state and ``T_b``."""
+    """Use a measured surface warmer than the new base for a 2 cm profile."""
     probe = _gap_solver(eos, 0.0, T_s)
     y = _state(probe, 2.0, d=0.02)
     probe._set_lid_open_reference(y)
     y0 = _state(probe, 2.0, d=0.02, T_s=_eval(probe, y)[4] - LID_DT_MIN)
     T_b = _eval(probe, y0)[4]
     return _gap_solver(eos, GAP_G_L * (T_b - T_s), T_s), y0, T_b
+
+
+def _check_balance(s, y):
+    """Solve the two linear flux equations in the actual surface drop and total loss."""
+    from aragog import surface_lid as lid
+
+    rates, flux, w, node, base = _eval(s, y)
+    ev = s._lid_last
+    bc = s.parameters.boundary_conditions
+    skin, p = bc.open_skin_conductance, bc.open_surface_slope
+    gl = min(
+        skin,
+        s._lid_k
+        * max(lid.shape(ev.surf.s)[0], lid.LID_SLOPE_MIN)
+        / max(y[-2], lid.LID_DELTA_FLOOR),
+    )
+    a, b = w * gl, (1.0 - w) * skin
+    drop, total = np.linalg.solve(
+        [[p, 1.0], [a + b, -1.0]],
+        [
+            bc.outer_boundary_value + p * (base - bc.surface_temperature),
+            -b * max(node - base, 0.0),
+        ],
+    )
+    assert ev.surf.T_s == pytest.approx(base - drop, abs=1.0e-10)
+    assert flux == pytest.approx(total, rel=1e-12, abs=1e-12)
+    assert ev.surface.open == pytest.approx(
+        b * (drop + max(node - base, 0.0)), rel=1e-9, abs=1e-10
+    )
+    assert ev.surf.F_s == pytest.approx(gl * drop, rel=1e-9, abs=1e-10)
+    return rates, total, w, node, base
 
 
 @pytest.fixture(scope='class')
@@ -173,6 +192,153 @@ def eos():
 @pytest.mark.smoke
 @needs_eos
 class TestOpenFluxNumpy:
+    @pytest.mark.physics_invariant
+    @pytest.mark.parametrize(
+        'offset, flux, refused',
+        [
+            (-37.0, 1000.0, False),
+            (-1.0, 1000.0, True),
+            (-1.0, 20.0, False),
+            (-37.0, 5000.0, True),
+        ],
+    )
+    def test_new_lid_heat_on_a_restored_profile(self, eos, offset, flux, refused):
+        """At the same loss the colder ground admits a profile and the warmer one does not."""
+        from aragog import lid_balance
+
+        solidus = _open_solver(eos)._lid_T_sol
+        ground = solidus + offset
+        s = _open_solver(eos, G=0.0, F_atm=flux, T_s=ground, delta_on=0.05)
+        s.set_initial_entropy(s._lid_S_sol + 3.0)
+        start = s._S0.copy()
+        last, lid = object(), object()
+        s._lid_last, s._lid_y = last, lid
+        s._lid_side, s._lid_seed, s._lid_T_m0 = 1, 0.4, 1700.0
+        if refused:
+            with pytest.raises(ValueError, match='Start from an earlier row') as error:
+                s.check_new_lid_heat()
+            assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
+            text = str(error.value)
+            # Zero slope and a skin conductance of 1 W/m²/K at full cover.
+            assert f'lid surface {solidus - flux:.2f} K' in text
+            assert f'Ground {ground:.2f} K' in text and f'solidus {solidus:.2f} K' in text
+            cell = float(s._lid_props.temperature(s._lid_P, s._lid_S_sol + 3.0))
+            assert cell > solidus + 0.1 and f'Top cell {cell:.2f} K' in text
+            assert (
+                f'ground minus solidus {offset:+.2f} K' in text
+                and 'misses the stored heat' in text
+            )
+            assert f'Heat limit {abs(start[-1]) * lid_balance.HEAT_RTOL:.6g} J/m²' in text
+        else:
+            s.check_new_lid_heat()
+        assert (s._lid_side, s._lid_seed, s._lid_T_m0) == pytest.approx((1, 0.4, 1700.0))
+        assert s._lid_last is last and s._lid_y is lid
+        np.testing.assert_array_equal(s._S0, start)
+
+    def test_a_solver_without_a_lid_passes_the_check_of_a_new_lid(self, eos):
+        """A loss that no new lid can carry is no fault of a surface without a lid."""
+        with pytest.raises(ValueError, match='Cannot start a new lid'):
+            _open_solver(eos, G=0.0, F_atm=5000.0, delta_on=0.05).check_new_lid_heat()
+        bare = _solver(eos, mush=False, outer=4, F_atm=5000.0, thin=True, subgrid_lid=False)
+        assert not bare._n_lid
+        bare.check_new_lid_heat()
+
+    @pytest.mark.physics_invariant
+    @pytest.mark.parametrize(
+        'skin, surface, held',
+        [
+            (40.0, -310.0, True),
+            (200.0, -160.0, True),
+            (40.0, 190.0, True),
+            (32.0, -0.001, True),
+            (32.0, 0.0, True),
+            (32.0, 0.001, True),
+            (32.0, 0.001, False),
+            (32.0, -1.0, False),
+        ],
+    )
+    def test_a_new_lid_needs_a_surface_above_0_k(self, eos, skin, surface, held):
+        """At full cover and zero slope, refuse a new lid whose balancing surface is not above
+        0 K."""
+        from copy import copy
+
+        from aragog import lid_balance
+
+        solidus = _open_solver(eos)._lid_T_sol
+        ground = solidus - 100.0 if held else None
+        flux = skin * (solidus - surface)
+        s = _open_solver(eos, G=0.0, F_atm=flux, T_s=ground, delta_on=0.05)
+        s.parameters.boundary_conditions.open_skin_conductance = skin
+        s.set_initial_entropy(s._lid_S_sol + 3.0)
+        trial = copy(s)
+        y = trial._prepare_lid_start(s._S0.copy())
+        trial._dSdt_single(s.parameters.solver.start_time, y)
+        assert trial._lid_last.surf.T_s == pytest.approx(surface, abs=1e-10)
+        start = s._S0.copy()
+        last, lid = object(), object()
+        s._lid_last, s._lid_y = last, lid
+        if surface <= 0.0:
+            with pytest.raises(ValueError, match='Start from an earlier row') as error:
+                s.check_new_lid_heat()
+            assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
+            text = str(error.value)
+            assert f'lid surface {surface:.6g} K is not above 0 K' in text
+            assert 'stored heat' not in text and 'Heat limit' not in text
+            assert f'yr. {"Ground" if held else "Top cell"} ' in text
+            assert ('ground minus solidus' in text) is held
+        else:
+            s.check_new_lid_heat()
+        assert s._lid_last is last and s._lid_y is lid
+        np.testing.assert_array_equal(s._S0, start)
+
+    @pytest.mark.parametrize(
+        'flux, delta_on, skin, ground, stable, holds',
+        [
+            (1000.0, 0.05, 1.0, 1439.0, True, False),
+            (1000.0, 0.05, 1.0, None, True, False),
+            (50000.0, 1.0, 200.0, 300.0, False, True),
+            (50000.0, 1.0, 200.0, None, False, False),
+        ],
+    )
+    def test_a_new_lid_names_a_cover_that_is_not_stable_before_its_heat(
+        self, eos, flux, delta_on, skin, ground, stable, holds
+    ):
+        """Without a stable cover the error gives the margin, also where the heat misses as well,
+        and the solve refuses the same start. A stable cover with a wrong heat keeps the heat
+        error."""
+        from copy import copy
+
+        from aragog import lid_balance
+
+        s = _open_solver(eos, G=0.0, F_atm=flux, T_s=ground, delta_on=delta_on)
+        s.parameters.boundary_conditions.open_skin_conductance = skin
+        s.set_initial_entropy(s._lid_S_sol + 3.0)
+        start = s._S0.copy()
+        trial = copy(s)
+        trial._dSdt_single(
+            s.parameters.solver.start_time, trial._prepare_lid_start(start.copy())
+        )
+        margin = float(trial._lid_last.surface.margin)
+        surface = float(trial._lid_last.surf.T_s)
+        assert (margin > 0.0) is stable and surface > 0.0
+        with nullcontext() if holds else pytest.raises(lid_balance.LidFluxError, match='heat'):
+            lid_balance.check_heat(trial._lid_last, trial._lid_hv)
+        with pytest.raises(ValueError, match='Start from an earlier row') as error:
+            s.check_new_lid_heat()
+        assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
+        text = str(error.value)
+        assert f'yr. {"Ground" if ground else "Top cell"} ' in text
+        assert ('misses the stored heat' in text) is stable
+        assert ('Heat limit' in text) is stable
+        assert f'lid surface {surface:.2f} K' in text
+        np.testing.assert_array_equal(s._S0, start)
+        if not stable:
+            words = f'No stable lid cover at the start of the call: margin {margin:.4g}, '
+            assert words in text
+            with pytest.raises(lid_balance.LidFluxError) as refused:
+                s.solve()
+            assert str(refused.value) in text
+
     def test_the_held_lid_takes_the_surface_temperature(self, eos):
         """The lid surface sits at ``surface_temperature`` and its loss is the conduction to it."""
         s = _open_solver(eos)
@@ -185,89 +351,56 @@ class TestOpenFluxNumpy:
         )
 
     def test_start_of_step_reference(self, eos):
-        """``T_m0`` is ``max(T_node, T_b)`` of the start state, and at that state the
-        right-hand side with the conductance is the one without it, bit for bit."""
-        s0, s1 = _open_solver(eos), _open_solver(eos, G=G_OPEN)
-        y0 = _state(s0, 100.0)
-        s1._set_lid_open_reference(y0)
-        want, _, w, T_node, T_b = _eval(s0, y0)
-        assert T_node > T_b and 0.0 < w < 1.0
-        assert s1._lid_T_m0 == max(T_node, T_b)
-        got = _eval(s1, y0)[0]
-        np.testing.assert_array_equal(got, want)
+        """A consistent atmosphere reference gives exactly the imposed flux at entry."""
+        s = _open_solver(eos, G=G_OPEN)
+        y = _state(s, 100.0)
+        s._set_lid_open_reference(y)
+        node, base = _eval(s, y)[3:]
+        assert node > base
+        s.parameters.boundary_conditions.surface_temperature = node + 1.0
+        _, loss, w, _, _ = _check_balance(s, y)
+        assert w == 0.0
+        assert loss == pytest.approx(-1.0, abs=1.0e-12)
 
     @pytest.mark.physics_invariant
     @pytest.mark.parametrize('L', [150.0, -30.0])
-    def test_the_start_gap_is_the_lid_weight_times_the_lid_flux_gap(self, eos, L):
-        """At the call start ``F_top - F_atm = w (F_s0 - L)``, with ``F_s0`` the loss of the held
-        lid at the start state: the algebraic identity for a hand-set lid flux ``L`` of either
-        sign, at a held surface of 500 K, far below the lid base (about 1440 K); the gap is
-        not 0."""
+    def test_flux_uses_the_current_profile(self, eos, L):
+        """Neither sign of a stored lid flux can set the loss on a changed mesh."""
         s = _gap_solver(eos, L)
-        y0 = _state(s, 100.0)
-        s._set_lid_open_reference(y0)
-        _, F_top, w, _, _ = _eval(s, y0)
-        F_s0 = float(s._lid_last.surf.F_s)
+        y = _state(s, 100.0)
+        s._set_lid_open_reference(y)
+        _, total, w, _, _ = _check_balance(s, y)
         assert 0.0 < w < 1.0
-        assert F_top - GAP_F_ATM == pytest.approx(
-            w * (F_s0 - L), rel=1e-9, abs=1e-9 * GAP_F_ATM
-        )
-        assert abs(w * (F_s0 - L)) > 1.0
+        assert abs(total - (GAP_F_ATM + w * (s._lid_last.surf.F_s - L))) > 1.0
 
     @pytest.mark.physics_invariant
-    def test_the_start_gap_holds_with_the_held_surface_above_the_lid_base(self, eos):
-        """The clamp branch of the stored live-lid rows, with the held surface about 9.6 K above
-        ``T_b`` (the stored rows 0.14 and 0.005 K): the surface sits above ``T_b``, so aragog
-        holds the lid surface at ``T_b - LID_DT_MIN`` and the lid loses ``F_s0 > 0``, while
-        the PROTEUS lid flux ``L = G_l (T_b - T_s)`` is below 0; the start gap is still
-        ``w (F_s0 - L)``, not 0; ``F_s0`` is the conduction ``k_lid 1 K / delta`` of the 2 cm
-        lid."""
-        s, y0, T_b = _clamped_gap(eos)
-        L = s.parameters.boundary_conditions.open_lid_flux
-        s._set_lid_open_reference(y0)
-        _, F_top, w, _, T_b1 = _eval(s, y0)
-        surf = s._lid_last.surf
-        F_s0 = float(surf.F_s)
-        assert T_b1 == pytest.approx(T_b, rel=1e-12)
-        assert T_b < float(s.parameters.boundary_conditions.surface_temperature)
-        assert float(surf.T_s) == pytest.approx(T_b - 1.0, rel=1e-12)
-        assert F_s0 == pytest.approx(s._lid_k * 1.0 / 0.02, rel=1e-6)
-        assert 0.0 < w < 1.0 and F_s0 > 0.0 > L
-        assert F_top - GAP_F_ATM == pytest.approx(
-            w * (F_s0 - L), rel=1e-9, abs=1e-9 * GAP_F_ATM
-        )
-        assert abs(w * (F_s0 - L)) > 1.0
+    def test_warm_surface_keeps_the_profile_drop_out_of_the_weight(self, eos):
+        """A warm atmosphere heats the lid even at the minimum profile drop."""
+        s, y, base = _clamped_gap(eos)
+        s._set_lid_open_reference(y)
+        _, loss, w, _, _ = _check_balance(s, y)
+        ev = s._lid_last
+        assert ev.surf.T_s > base and ev.surf.F_s < 0
+        assert 0.0 < w < 1.0 and loss < GAP_F_ATM
+        assert ev.surf.T_m < base
 
-    def test_open_flux_follows_the_node_above_the_lid_base(self, eos):
-        """Away from the start the open part adds ``(1 - w) G (T_m - T_m0)`` to the loss."""
-        s0, s1 = _open_solver(eos), _open_solver(eos, G=G_OPEN)
-        y0, y1 = _state(s0, 100.0), _state(s0, 140.0)
-        s1._set_lid_open_reference(y0)
-        T_m0 = s1._lid_T_m0
-        _, F0, w0, T_node, T_b = _eval(s0, y1)
-        _, F1, w1, _, _ = _eval(s1, y1)
-        assert w1 == w0 and 0.0 < w1 < 1.0
-        assert T_node > T_b and T_node > T_m0 + 1.0
-        assert F1 - F0 == pytest.approx((1.0 - w1) * G_OPEN * (T_node - T_m0), rel=1e-9)
-
-    def test_open_flux_is_flat_below_the_lid_base(self, eos):
-        """With the node below ``T_b`` at the start and now, ``T_m`` is ``T_b`` both times
-        and the open part keeps its start value."""
-        s0, s1 = _open_solver(eos, T_s=1200.0), _open_solver(eos, G=G_OPEN, T_s=1200.0)
-        y0, y1 = _state(s0, 60.0, flat=False), _state(s0, 70.0, flat=False)
-        s1._set_lid_open_reference(y0)
-        _, F0, w, T_node, T_b = _eval(s0, y1)
-        assert T_node < T_b and 0.0 < w < 1.0
-        assert s1._lid_T_m0 == T_b
-        assert _eval(s1, y1)[1] == F0
+    @pytest.mark.parametrize('flat,first,last', [(True, 100.0, 140.0), (False, 60.0, 70.0)])
+    def test_skin_takes_the_warmer_of_the_top_node_and_base(self, eos, flat, first, last):
+        """The melt temperature changes with the node only above the base."""
+        s = _open_solver(eos, G=G_OPEN, T_s=1200.0)
+        s._set_lid_open_reference(_state(s, first, flat=flat))
+        _, _, _, node, base = _check_balance(s, _state(s, last, flat=flat))
+        assert bool(node > base) == flat
+        assert bool(max(node, base) > s._lid_T_m0) == flat
 
     @pytest.mark.parametrize('dS, flat', [(100.0, True), (140.0, True), (60.0, False)])
-    def test_zero_or_no_conductance_is_the_flux_boundary_of_main(self, eos, dS, flat):
-        """``None`` and 0 give the same right-hand side, bit for bit."""
-        s0, s1 = _open_solver(eos), _open_solver(eos, G=0.0)
-        y = _state(s0, dS, flat=flat)
-        s1._set_lid_open_reference(_state(s0, 100.0))
-        np.testing.assert_array_equal(_eval(s1, y)[0], _eval(s0, y)[0])
+    def test_zero_slope_holds_the_total_flux(self, eos, dS, flat):
+        """A flat atmosphere tangent leaves the total loss independent of cover."""
+        s = _open_solver(eos, G=0.0)
+        y = _state(s, dS, flat=flat)
+        s._set_lid_open_reference(y)
+        assert _check_balance(s, y)[1] == pytest.approx(-1.0, abs=1e-12)
+        assert s._lid_last.rates.F_top == pytest.approx(-1.0, abs=1e-12)
 
     def test_solve_sets_the_reference_from_its_start_state(self, eos):
         s = _open_solver(eos, G=G_OPEN, end=1.0)
@@ -279,40 +412,17 @@ class TestOpenFluxNumpy:
 
     @pytest.mark.usefixtures('keep_energy_trace')
     def test_booked_surface_energy_holds_the_open_flux_response(self, eos):
-        """The booked surface integral of a call is the trapezoid, over the accepted
-        states, of the loss without the conductance plus ``(1 - w) G (T_m - T_m0)``."""
+        """Replay the accepted nodes with an independent two-equation heat balance."""
         s = _open_solver(eos, G=G_OPEN, F_atm=-200.0, end=20.0)
         s._S0 = _state(s, 100.0)
         s.solve()
-        sol = s._solution
-        assert sol.success
-        t, Y = sol.get('energy_trace') or (sol.t, sol.y)  # the nodes of the booking
-        t, Y = np.asarray(t, dtype=float), np.asarray(Y, dtype=float)
-        assert t.size >= 3
-        ref, T_m0 = _open_solver(eos, F_atm=-200.0), s._lid_T_m0
-        held, response = [], []
-        for yi in Y.T:
-            _, F, w, T_node, T_b = _eval(ref, yi)
-            held.append(F)
-            response.append((1.0 - w) * G_OPEN * (max(T_node, T_b) - T_m0))
-        A = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
-        dt = np.diff(t) * SECS_PER_YEAR
-
-        def trap(loss):
-            p = -np.asarray(loss) * A
-            return float(np.sum(0.5 * (p[:-1] + p[1:]) * dt))
-
-        total = trap(np.add(held, response))
-        booked = sol.energy_integrals['F_int']
-        assert abs(booked - total) <= 1e-6 * abs(total)
-        assert abs(trap(response)) > 1e-3 * abs(total)
+        _check_integral(s)
 
     def test_an_inward_start_flux_shrinks_as_the_node_warms(self, eos):
-        """Under an inward boundary flux the response makes the open part take in less, so
-        the mantle gains less energy over the call than with the start flux held."""
+        """An increasing atmosphere flux reduces the heat absorbed by the planet."""
         gained, rise = [], []
-        for G in (None, 5.0):
-            s = _open_solver(eos, G=G, F_atm=-2000.0, end=50.0)
+        for G in (0.0, 5.0):
+            s = _open_solver(eos, G=G, F_atm=-2000.0, T_s=1500.0, end=50.0)
             y0 = _state(s, 100.0)
             s._S0 = y0.copy()
             s.solve()
@@ -370,26 +480,17 @@ class TestOpenFluxJax:
         assert info['lid']
         return rhs_fn, jac_fn, _physical(rhs_fn, s._build_nondim_scales())
 
-    def test_lid_params_carry_the_open_part_and_the_reference(self, eos):
-        """The JAX lid parameters carry the 4 open-part fields, the flag and ``T_m0``; zeros
-        without the fields."""
-        s = _open_solver(eos, G=G_OPEN)
-        s._set_lid_open_reference(_state(s, 100.0))
-        lp = s.jax_lid_params()
-        assert (lp.open_on, lp.open_L) == (1.0, -1.0)
-        assert lp.open_Fp == lp.open_G == lp.open_Gl == 2.0 * G_OPEN
-        assert lp.open_T_m0 == s._lid_T_m0
+    def test_lid_params_carry_the_open_part(self, eos):
+        """Only an active open part supplies a slope and skin conductance to JAX."""
+        lp = _gap_solver(eos, L=150.0).jax_lid_params()
+        assert (lp.open_on, lp.open_Fp, lp.open_G) == (1.0, 40.0, 200.0)
         lp0 = _open_solver(eos).jax_lid_params()
-        assert (lp0.open_on, lp0.open_L, lp0.open_Fp, lp0.open_G, lp0.open_Gl) == (0.0,) * 5
-        assert _open_solver(eos)._lid_open_T_m0() == 0.0
+        assert (lp0.open_on, lp0.open_Fp, lp0.open_G) == (0.0, 0.0, 0.0)
 
     @pytest.mark.physics_invariant
     @pytest.mark.parametrize('case', ['hand-set', 'clamped'])
-    def test_the_start_gap_holds_on_the_jax_right_hand_side(self, eos, case):
-        """The top-cell rate of the JAX right-hand side (the cvode_jax path) at the call start
-        equals the NumPy rate (rel 1e-9) at ``L`` and at ``L + 50``; the NumPy start-gap tests
-        pin ``F_top = F_atm + w (F_s0 - L)`` in the same 2 states, and the rate changes with
-        ``L``, so the JAX top flux carries the same start gap."""
+    def test_jax_uses_the_present_lid_flux(self, eos, case):
+        """JAX and NumPy use the current profile for both signs of the temperature drop."""
         if case == 'clamped':
             s, y0, _ = _clamped_gap(eos)
         else:
@@ -405,23 +506,18 @@ class TestOpenFluxJax:
         s2._set_lid_open_reference(y0)
         got2 = self._rhs(s2)[2](y0)
         np.testing.assert_allclose(got2[top], _eval(s2, y0)[0][top], rtol=1e-9)
-        assert got2[top] != pytest.approx(got[top], rel=1e-6)
+        np.testing.assert_array_equal(got2, got)
 
     def test_start_of_step_and_response_match_numpy(self, eos):
-        """D1 on the JAX right-hand side (rel 1e-12 against itself without the conductance), and
-        the response against NumPy (rel 1e-9, the parity of the lid tests)."""
-        s0, s1 = _open_solver(eos), _open_solver(eos, G=G_OPEN)
-        y0, y1 = _state(s0, 100.0), _state(s0, 140.0)
-        s1._set_lid_open_reference(y0)
-        f0, f1 = self._rhs(s0)[2], self._rhs(s1)[2]
-        a, b = f1(y0), f0(y0)
-        np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-12 * np.abs(b).max())
-        top = s1._n_stag - 1
-        want = _eval(s1, y1)[0]
-        got = f1(y1)
-        np.testing.assert_allclose(got[top], want[top], rtol=1e-9)
-        np.testing.assert_allclose(got[-2:], want[-2:], rtol=1e-9, atol=1e-300)
-        assert got[top] != f0(y1)[top]
+        """Compare both lid rates and the entropy rate at entry and on a warmer mesh."""
+        s = _open_solver(eos, G=G_OPEN)
+        s._set_lid_open_reference(_state(s, 100.0))
+        f = self._rhs(s)[2]
+        for gap in (100.0, 140.0):
+            y = _state(s, gap)
+            got = f(y)
+            want = _check_balance(s, y)[0]
+            np.testing.assert_allclose(got[-3:], want[-3:], rtol=1e-9, atol=1.0e-300)
 
     @staticmethod
     def _smooth(s, dS):
@@ -459,16 +555,15 @@ class TestOpenFluxJax:
         assert J1[top] - J0[top] == pytest.approx(fd1[top] - fd0[top], rel=1e-6)
         assert abs(J1[top] - J0[top]) > 1e-3 * abs(J0[top])
 
-    def test_lid_params_refuse_a_conductance_without_a_reference(self, eos):
-        """With a conductance and no start reference the JAX parameters and the NumPy
-        right-hand side raise."""
+    def test_lid_params_use_the_measured_reference(self, eos):
+        """The tangent uses the measured atmosphere temperature even before the first step."""
         s = _open_solver(eos, G=G_OPEN)
-        with pytest.raises(RuntimeError, match='reference'):
-            s.jax_lid_params()
-        with pytest.raises(RuntimeError, match='no start reference'):
-            s._dSdt_single(0.0, _state(s, 100.0))
-        lp0 = _open_solver(eos).jax_lid_params()
-        assert lp0.open_on == 0.0 and lp0.open_T_m0 == 0.0
+        lp = s.jax_lid_params()
+        assert lp.T_held == 500.0
+        y = _state(s, 100.0)
+        np.testing.assert_allclose(
+            self._rhs(s)[2](y)[-3:], _check_balance(s, y)[0][-3:], rtol=1e-9
+        )
 
     def test_the_lid_weight_batch_matches_numpy_and_falls_back(self, eos, caplog):
         """The JAX batch of lid weights equals the NumPy weight at each node (rel 1e-9); when the
@@ -506,13 +601,14 @@ class TestOpenFluxJax:
         np.testing.assert_array_equal(got, want)
         assert 'batch lid weights failed (batch failed)' in caplog.text
 
-    def test_zero_conductance_is_the_rhs_of_main(self, eos):
-        s0, s1 = _open_solver(eos), _open_solver(eos, G=0.0)
-        s1._set_lid_open_reference(_state(s0, 100.0))
-        f0, f1 = self._rhs(s0)[2], self._rhs(s1)[2]
-        for dS in (100.0, 140.0):
-            y = _state(s0, dS)
-            np.testing.assert_array_equal(f1(y), f0(y))
+    def test_jax_with_zero_slope_matches_the_constant_flux_balance(self, eos):
+        """Both implementations conserve the imposed flux at zero slope."""
+        s = _open_solver(eos, G=0.0)
+        s._set_lid_open_reference(_state(s, 100.0))
+        f = self._rhs(s)[2]
+        for gap in (100.0, 140.0):
+            y = _state(s, gap)
+            np.testing.assert_allclose(f(y)[-3:], _check_balance(s, y)[0][-3:], rtol=1e-9)
 
     def test_core_module_matches_numpy_with_open_conductance(self, eos):
         """With ``core_bc='core_module'`` and a live lid, the JAX right-hand side passes
@@ -636,33 +732,42 @@ class TestAcceptedRange:
 @pytest.mark.physics_invariant
 @needs_eos
 def test_the_open_part_follows_the_open_node_across_the_lid_base():
-    """Across states from the node below the lid base to 9 K above the start, the
-    change of the surface loss with the conductance is ``(1 - w) G (T_m - T_m0)``, with
-    ``T_m = max(T_node, T_b)``: relative 1e-9 (absolute 1e-12 W/m^2 where ``1 - w`` rounds); a
-    node far below the lid base keeps the start value exactly. The JAX top-cell rate equals the
-    NumPy one to relative 1e-9 at each state."""
+    """Compare both sides of the temperature cut with the two flux equations."""
     eos = entropy_eos_copy(EOS_DIR)
-    series = {}
-    for name, T_s, flat, ref_dS, grid in (
-        ('node near the lid base', 500.0, True, 100.0, range(-40, 170, 10)),
-        ('node far below the lid base', 1200.0, False, 60.0, range(60, 130, 10)),
+    gaps, losses = [], []
+    for flat, T_s, grid in (
+        (True, 500.0, range(-40, 170, 10)),
+        (False, 1200.0, range(60, 130, 10)),
     ):
-        s0, s1 = _open_solver(eos, T_s=T_s), _open_solver(eos, G=G_OPEN, T_s=T_s)
-        s1._set_lid_open_reference(_state(s0, ref_dS, flat=flat))
-        T_m0, top = s1._lid_T_m0, s1._n_stag - 1
-        f1 = TestOpenFluxJax._rhs(s1)[2]
-        rows = []
-        for dS in grid:
-            y = _state(s0, float(dS), flat=flat)
-            _, F0, w, T_node, T_b = _eval(s0, y)
-            dS1, F1, w1, _, _ = _eval(s1, y)
-            assert w1 == w
-            want = (1.0 - w) * G_OPEN * (max(T_node, T_b) - T_m0)
-            assert abs((F1 - F0) - want) <= 1e-12 + 1e-9 * abs(want)
-            assert float(f1(y)[top]) == pytest.approx(float(dS1[top]), rel=1e-9)
-            rows.append((max(T_node, T_b) - T_m0, F1 - F0, want, 1.0 - w, T_node - T_b))
-        series[name] = np.array(rows)
-    near, far = series['node near the lid base'], series['node far below the lid base']
-    assert np.any(near[:, 4] < 0.0) and np.any(near[:, 4] > 1.0)  # both sides of the base
-    assert np.all(far[:, 4] < 0.0) and np.all(far[:, 1] == 0.0)  # flat below the base
-    assert np.max(np.abs(near[:, 1])) > 1.0  # the response is not vacuously 0
+        s = _open_solver(eos, G=G_OPEN, T_s=T_s)
+        s._set_lid_open_reference(_state(s, 100.0, flat=flat))
+        f = TestOpenFluxJax._rhs(s)[2]
+        for gap in grid:
+            y = _state(s, float(gap), flat=flat)
+            want, total, _, node, base = _check_balance(s, y)
+            assert float(f(y)[-3]) == pytest.approx(float(want[-3]), rel=1e-9)
+            if not flat:
+                assert node < base
+            gaps.append(node - base)
+            losses.append(total)
+    assert min(gaps) < 0 and max(gaps) > 1
+    assert np.ptp(losses) > 1.0
+
+
+def _check_integral(s):
+    """Compare the booked energy in J with trapezoids of the independently solved loss."""
+    sol = s._solution
+    assert sol.success
+    t, y = sol.get('energy_trace') or (sol.t, sol.y)
+    assert len(t) >= 3
+    loss = np.array([_check_balance(s, state)[1] for state in y.T])
+    area = 4 * np.pi * s._r_basic_flat[-1] ** 2
+    total = -area * SECS_PER_YEAR * np.sum(0.5 * (loss[1:] + loss[:-1]) * np.diff(t))
+    assert abs(sol.energy_integrals['F_int'] - total) <= 1.0e-6 * abs(total)
+    held = (
+        -area
+        * SECS_PER_YEAR
+        * (t[-1] - t[0])
+        * s.parameters.boundary_conditions.outer_boundary_value
+    )
+    assert abs(total - held) > 1.0e-3 * abs(total)

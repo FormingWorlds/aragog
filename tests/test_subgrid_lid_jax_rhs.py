@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -597,6 +598,7 @@ def test_source_powers_with_a_live_lid_are_the_heating_of_the_residual(heating, 
     source = np.asarray(getattr(s.state, name)).ravel()
     want = _heat_of_the_residual(s, source)
     np.testing.assert_allclose(numpy_powers[column], want, rtol=1e-13)
+    assert rhs_fn.step_powers(np.zeros(0), np.zeros((y.size, 0)), aux).shape == (0, 8)
     jax_powers = np.asarray(rhs_fn.step_powers(np.zeros(1), y[:, None], aux))[0]
     np.testing.assert_allclose(jax_powers[column], want, rtol=1e-10)
     assert numpy_powers[column + 2] == numpy_powers[column]
@@ -629,10 +631,23 @@ def test_output_source_totals_with_a_live_lid_are_the_heating_of_the_residual(me
     np.testing.assert_allclose(out.F_heat_total * area, radio + tidal, rtol=1e-13)
 
 
-@pytest.mark.parametrize('method', ['radau', 'jax'])
-def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(method):
+@pytest.mark.parametrize(
+    'method, no_heat_atol, bound',
+    [('radau', False, CLOSURE_BOUND), ('jax', True, CLOSURE_BOUND), ('jax', False, 2.0e-8)],
+    ids=['radau', 'jax', 'jax, few steps'],
+)
+def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(
+    monkeypatch, method, no_heat_atol, bound
+):
     """The state heat of a call with a live lid equals the integrated surface, core and source
-    powers. The source powers are read from the output and do not repeat the residual formula."""
+    powers. The source powers are read from the output and do not repeat the residual formula.
+    Without the least absolute tolerance of the lid heat the JAX path takes 16 steps. With it the
+    call takes 7, and the entropy of the cells, which has a tolerance of 1e-6, misses 1.2e-8 of
+    the heat."""
+    from aragog.solver import entropy_solver as es
+
+    if no_heat_atol:
+        monkeypatch.setattr(es, '_LID_HEAT_ATOL', 0.0)
     if method == 'jax':
         s = _jax_cvode_lid_solver(end=0.05, heating='tidal')
     else:
@@ -645,7 +660,92 @@ def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(method)
     assert s._solution.status == 0 and s._solution.y[-2, -1] > 0.0
     ei = s._solution.energy_integrals
     gap = ei['state_heat'] - (ei['F_int'] + ei['F_cmb'] + ei['Q_radio'] + ei['Q_tidal'])
-    assert abs(gap) <= CLOSURE_BOUND * abs(ei['Q_tidal'])
+    assert abs(gap) <= bound * abs(ei['Q_tidal'])
+
+
+@pytest.mark.physics_invariant
+def test_the_heat_of_a_thick_lid_closes_the_energy_of_a_call():
+    """The heat of a lid of 3 km is 4000 times the loss of a call of 100 yr. The tolerance acts on
+    its change, so the energy closes to 1e-6 of the loss; a relative tolerance of 1e-6 on the heat
+    itself misses it by 1e-5. The call takes few steps."""
+    s = _jax_cvode_lid_solver(end=100.0)
+    s.set_initial_lid(3000.0, 3000.0 * float(s._lid_hv.H(1000.0)))
+    s.set_initial_entropy(3050.0)
+    s.solve()
+    assert s.parameters.solver.rtol == 1.0e-6 and s._solution.status == 0
+    ei = s._solution.energy_integrals
+    gap = ei['state_heat'] - (ei['F_int'] + ei['F_cmb'] + ei['Q_radio'] + ei['Q_tidal'])
+    assert abs(s._S0[-1]) * s._lid_area > 4000.0 * abs(ei['F_int'])
+    assert abs(gap) < 1.0e-6 * abs(ei['F_int'])
+    assert s._solution.cvode_nst < 20
+
+
+@pytest.mark.physics_invariant
+def test_the_heat_of_a_thick_lid_does_not_slow_the_newton_solve():
+    """A closed lid of 1 km with its surface at 500 K, for 1 yr at a tolerance of 1e-8.
+    The Newton limit of its heat change stays above the round-off of the heat, so the call takes
+    71 right-hand sides. Without the least tolerance it takes 1735."""
+    from aragog.solver import entropy_solver as es
+    from tests.test_lid_mush_base import _solver
+
+    if not es._CVODE_AVAILABLE:
+        pytest.skip('sundials4py is not installed')
+    eos, T_s, depth = entropy_eos_copy(EOS_DIR), 500.0, 1.0e3
+    kw = dict(outer=4, thin=True, lid_delta_on=0.02, surface_temperature=T_s)
+    base = _solver(eos, F_atm=1.95, **kw)._lid_T_sol
+    s = _solver(
+        eos,
+        F_atm=4.0 * (base - T_s) / depth,
+        open_lid_flux=0.0,
+        open_lid_conductance=0.0,
+        open_skin_conductance=200.0,
+        open_surface_slope=4.0 * 5.67e-8 * T_s**3,
+        **kw,
+    )
+    s.parameters.energy.solver_method = 'cvode'
+    s.parameters.energy.use_jax_jacobian = True
+    used = []
+
+    def factory(scales, mode):
+        """The JAX right-hand side and Jacobian; each call adds its name to ``used``."""
+
+        def noted(name, fn):
+            @functools.wraps(fn)  # with the batch functions that the right-hand side carries
+            def call(*args, **kwargs):
+                used.append(name)
+                return fn(*args, **kwargs)
+
+            return call
+
+        rhs, jac = _factory_rhs(s, s.jax_lid_params())[:2]
+        return noted('rhs', rhs), noted('jac', jac)
+
+    s.set_jax_cvode_factory(factory)
+    s.set_initial_lid(depth, depth * s._lid_hv.profile_heat(0.0, T_s, base), cover=1.0)
+    s.set_initial_entropy(s._lid_S_sol + 100.0)
+    s.parameters.solver.end_time = 1.0
+    s.parameters.solver.rtol = s.parameters.solver.atol = 1.0e-8
+    s.solve()
+    assert s._solution.status == 0 and s._solution.lid_cover > 0.999
+    assert used.count('rhs') == s._solution.cvode_nfe < 200
+    assert used.count('jac') > 0
+
+
+@pytest.mark.parametrize('mush', [False, True])
+@pytest.mark.physics_invariant
+def test_grey_surface_above_the_lid_base_has_a_finite_jacobian(mush):
+    """A hot grey boundary gives zero temperature drop for every profile shape."""
+    from tests.test_lid_mush_base import _solver
+
+    s = _solver(entropy_eos_copy(EOS_DIR), mush=mush, thin=True, equilibrium_temperature=2000.0)
+    rhs, jac, info = _factory_rhs(s, s.jax_lid_params())
+    assert not info['local_jac']
+    s._dSdt_single(0.0, s._S0)
+    assert s._lid_last.T_b < 2000.0
+    assert s._lid_last.surf.F_s == 0.0
+    rates, matrix = _evaluate(rhs, jac, s._S0, s._build_nondim_scales())
+    assert np.isfinite(rates).all()
+    assert np.isfinite(matrix).all()
 
 
 def _jax_cvode_lid_solver(end=1.0, heating=None):
@@ -682,7 +782,7 @@ def test_lid_step_check_runs_on_the_jax_batch_path():
     from tests.test_subgrid_lid_solver import _phantom_energy
 
     s = _jax_cvode_lid_solver()
-    s._check_lid_size = lambda *args: None
+    s._check_lid_start = lambda *args: None
     d = 1.01 * sl.LID_CAP_FRAC * s._lid_h_top
     E, _ = _phantom_energy(s, d, 0.5 * (s._lid_T_sol + 300.0))
     s.set_initial_lid(d, E)
@@ -965,7 +1065,7 @@ def test_a_batch_with_the_lid_holds_no_table_per_state(monkeypatch):
 
         return call
 
-    programs = (*others, plan('powers', powers, (7,)), plan('weight', weight, ()))
+    programs = (*others, plan('powers', powers, (8,)), plan('weight', weight, ()))
     monkeypatch.setattr(cj, '_FORMS', set())
     monkeypatch.setattr(cj, '_programs', lambda: programs)
     s = _lid_solver('energy_balance')
@@ -996,7 +1096,8 @@ def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone(delta_on):
     t = np.linspace(0.0, 0.5 * s.parameters.radionuclides[0].half_life_years, 70)
     Y = _batch_states(s, t.size)[:, ::-1]
     P, w = rhs_fn.step_powers(t, Y, aux), rhs_fn.lid_weights(t, Y)
-    assert P.shape == (70, 7) and w.shape == (70,)
+    assert P.shape == (70, 8) and w.shape == (70,)
+    assert not P[:, 7].any()  # the heat miss of the shared surface, off here
     assert w[0] == 0.0 and np.any((w > 0) & (w < 1))
     if delta_on > 1.0:
         assert np.any((w > 0.1) & (w < 0.9))
@@ -1004,7 +1105,9 @@ def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone(delta_on):
     for k, time in enumerate(t):
         want = np.asarray(s._step_powers(time, Y[:, k]), dtype=float)
         scale = np.abs(want[:6]).max()
-        np.testing.assert_allclose(P[k], want, rtol=0.0, atol=2e-11 * scale, err_msg=f'row {k}')
+        np.testing.assert_allclose(
+            P[k, :7], want, rtol=0.0, atol=2e-11 * scale, err_msg=f'row {k}'
+        )
         assert w[k] == pytest.approx(s._lid_weight_now(), rel=0.0, abs=1e-13)
     for k in (0, 1, 63, 64, 69):
         single = rhs_fn.step_powers(t[k : k + 1], Y[:, [k]], aux)[0]

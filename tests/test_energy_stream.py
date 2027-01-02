@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import re
 import tracemalloc
+from itertools import groupby
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as hs
 from scipy.optimize import OptimizeResult
 
 from aragog.solver import energy_stream as st
@@ -641,13 +644,14 @@ def _lid_batch_solver(rheo_bad=None, weights=None):
     s._lid_heat_change = lambda a, b: 0.0
     s._warned, s._batch_powers_calls = set(), 0
     s._cvode_step_powers_batch = object()
-    s._step_powers_batch = lambda t, y: np.zeros((t.size, 7))
+    s._step_powers_batch = lambda t, y: np.zeros((t.size, 8))
     s._lid_weights_of = weights or (lambda t, y: np.zeros(t.size))
     s._dSdt_single = lambda t, y: None
-    s._check_lid_step = lambda lo, k, t: None
+    s._check_lid_step = lambda lo, k, t: 0.0
     s._check_rheology_step_invariants = lambda rheo, step_idx, time_yr: None
     s._solid_rheology = lambda: None
     s._lid_active, s._lid_mush = True, True
+    s._lid_seed = 0.0
     s._lid_h_top, s._lid_delta_lo, s._lid_S_sol = 1.0e4, 10.0, 2000.0
     s._lid_const, s._lid_W_of_S = False, SimpleNamespace(x=np.array([1000.0, 4000.0]))
     s._lid_lo_bound = lambda lo: lo - 1.0
@@ -669,16 +673,16 @@ def _lid_nodes(n=80):
 @pytest.mark.parametrize('chunk', [4, 2048])
 @pytest.mark.parametrize('rheo_bad', [None, 50])
 def test_the_checks_raise_in_the_order_of_the_stored_trace(monkeypatch, chunk, rheo_bad):
-    """A thickness fault at step 1 and a floor fault at step 69: the stored trace raised the
-    floor fault, since it checks the floor of every node before the thickness, and so do
-    4-node chunks. With an EOS range fault at step 50 both raise the
+    """A thickness fault at step 1 and a top cell outside the heat table at step 69: the stored
+    trace raises the table fault, since it checks the table at every node before the thickness,
+    and so do 4-node chunks. With an EOS range fault at step 50 both raise the
     ``AcceptedStateRangeError``, which PROTEUS retries with a half step, not the lid
     ``RuntimeError``."""
     monkeypatch.setattr(st, 'CHUNK', chunk)
     s = _lid_batch_solver(rheo_bad)
     t, y = _lid_nodes()
     y[2, 1] = 5.0  # thinner than the stop
-    y[1, 69] = 1990.0  # top cell below the solidus floor
+    y[1, 69] = 900.0  # top cell below the heat table
     s._solution = OptimizeResult(t=t, y=y)
     want = (es.AcceptedStateRangeError, 'step 50') if rheo_bad else (RuntimeError, 'step 69')
     with pytest.raises(want[0], match=want[1]):
@@ -700,6 +704,267 @@ def test_the_largest_lid_weight_of_a_later_chunk_is_kept(monkeypatch, chunk):
     cap = st._lid.LID_CAP_FRAC * 1.0e4
     assert sol.lid_weight_max == 0.93
     assert sol.lid_cap_excess == pytest.approx(100.0 / cap - 1.0, rel=1e-12)
+
+
+def _remnant_solver(heat, cover=None, saved=0.0, cp=1200.0, nodes=slice(None)):
+    """A lid solver with ``heat`` [J/m²] outside the profile, a ``cover`` and the heat capacity
+    ``cp`` [J/kg/K] of the top cell at each node of ``_lid_nodes``, a surface of 2 m², a top cell
+    of 6e8 kg and a surface power of -3 W. The call has the states ``nodes`` and goes on from a
+    remnant of ``saved`` [J/m²]."""
+    n = len(heat)
+    t, y = _lid_nodes(n)
+    y[1] += np.arange(n)  # the entropy of the top cell names the node
+    cover, cp = (np.broadcast_to(0.0 if x is None else x, n) for x in (cover, cp))
+    s = _lid_batch_solver(weights=lambda tc, yc: cover[np.searchsorted(t, tc)])
+    s._lid_start_remnant = saved
+    s._lid_area, s._mass_flat, s._P_stag_flat = 2.0, np.array([1.0, 6.0e8]), np.zeros(2)
+    s.entropy_eos = SimpleNamespace(
+        heat_capacity=lambda P, S: cp[np.rint(np.asarray(S) - 3000.0).astype(int)]
+    )
+    s._lid_last = SimpleNamespace(
+        delta=9.0,
+        surf=SimpleNamespace(T_s=1490.0),
+        rates=SimpleNamespace(F_top=7.5),
+    )
+    s._dSdt_single = lambda tc, yc: setattr(s._lid_last, 'S_f', yc[1])
+    s._step_powers_batch = lambda tc, yc: np.c_[
+        np.full((tc.size, 1), -3.0),
+        np.zeros((tc.size, 6)),
+        -heat[np.searchsorted(t, tc)],
+    ]
+    s._solution = OptimizeResult(t=t[nodes], y=y[:, nodes])
+    return s
+
+
+@pytest.mark.parametrize('chunk', [4, 2048])
+def test_the_ledger_counts_a_remnant_across_chunks(monkeypatch, chunk, caplog):
+    """Nodes 2 to 5 and the last one lie outside the family of heat profiles: the ledger keeps
+    their number, their time by the trapezoidal rule and the heat [J/m²] of the remnant at the end.
+    They are 2 remnants, each counted once with its largest heat."""
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    heat = np.zeros(80)
+    heat[[2, 3, 4, 5, -1]] = 2.0e8, 5.0e8, 8.0e8, 2.0e8, 3.0e8
+    s = _remnant_solver(heat)
+    s._compute_step_energy_integrals()
+    sol = s._solution
+    assert sol.lid_remnant_nodes == 5
+    assert sol.lid_remnant_time == pytest.approx(4.5 / 79.0, rel=1e-12)
+    assert sol.lid_remnant_heat == pytest.approx(3.0e8, rel=1e-12)
+    assert '5 accepted states' in caplog.text
+    assert sol.lid_lost == 2 and sol.lid_lost_heat == pytest.approx(1.1e9, rel=1e-12)
+    s = _remnant_solver(np.zeros(80))  # every lid holds its heat
+    s._compute_step_energy_integrals()
+    sol = s._solution
+    assert (sol.lid_remnant_nodes, sol.lid_remnant_time, sol.lid_remnant_heat) == (0, 0, 0)
+    assert (sol.lid_lost, sol.lid_lost_heat) == (0, 0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('chunk', [4, 2048])
+@pytest.mark.parametrize('scale', [1.0, 1.0 + 1.0e-14])
+@pytest.mark.parametrize('saved', [0.0, 1.0e9])
+def test_the_largest_heat_of_a_remnant_moves_the_top_cell_by_at_most_5_kelvin(
+    monkeypatch, chunk, scale, saved, caplog
+):
+    """Remnants begin at nodes 0, 20 and 44, the last two after a cover of 0.4 and 0.6. The last
+    one grows until node 61, in a later chunk, where its heat [J/m²] is ``scale`` times 5 K of
+    the top cell. The first one goes on from the call before where that call saved its heat. The
+    error has its own class, so that a caller can stop a run at it."""
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    t, _ = _lid_nodes()
+    limit = scale * 5.0 * 3.0e8 * 1200.0
+    heat = np.zeros(t.size)
+    heat[0], heat[20:22], heat[44:] = 1.0e9, 2.0e9, 0.5 * limit
+    heat[61] = limit
+    w = np.where(t < t[44], 0.6, 0.0)
+    w[0], w[17:20], w[20:22] = 0.0, 0.4, 0.0
+    s = _remnant_solver(heat, w, saved)
+    monkeypatch.setattr(st.EnergyQuadrature, '_check_lid_energy', lambda *args: None)
+    if scale > 1.0:
+        words = r'9 m .*1\.8e\+12 J/m.* 5 K .*10000 m.*1490 K.*7\.5 W/m'
+        with pytest.raises(es.LostLidError, match=words):
+            s._compute_step_energy_integrals()
+        return
+    s._compute_step_energy_integrals()
+    sol = s._solution
+    first = saved == 0.0
+    assert sol.lid_lost == 2 + first
+    assert sol.lid_lost_heat == pytest.approx(first * 1.0e9 + 2.0e9 + limit, rel=1.0e-12)
+    assert sol.lid_remnant_heat == limit
+    share = limit * 2.0 / (3.0 * st.SECS_PER_YEAR)
+    assert f'{share:.3g} of the heat lost in the call' in caplog.text
+    for age, cover in ((t[20], '0.4'), (t[44], '0.6')):
+        assert f'is lost at t={age:.6e} yr, after a cover of {cover}:' in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('chunk', [1, 2, 2048])
+@pytest.mark.parametrize('kelvin', [(4.9, 5.1), (5.1, 4.9), (4.9, 4.9)])
+def test_every_state_of_a_remnant_moves_the_top_cell_by_at_most_5_kelvin(
+    monkeypatch, chunk, kelvin
+):
+    """A top cell that freezes takes 1000 in place of 1400 J/kg/K. The same remnant then changes
+    its temperature more, with less heat outside the profile. The call ends at the state above
+    5 K in both orders and for every division of the states into chunks."""
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    heat, cp = np.zeros(80), np.full(80, 1400.0)
+    cp[[20, 21]] = [1000.0 if k > 5.0 else 1400.0 for k in kelvin]
+    heat[[20, 21]] = np.multiply(kelvin, 3.0e8 * cp[[20, 21]])
+    assert max(kelvin) < 5.0 or heat[20 + np.argmax(kelvin)] < 0.75 * heat.max()
+    s = _remnant_solver(heat, cp=cp)
+    if max(kelvin) > 5.0:
+        with pytest.raises(es.LostLidError, match=r'5\.1 K of the top cell'):
+            s._compute_step_energy_integrals()
+        return
+    s._compute_step_energy_integrals()
+    assert s._solution.lid_lost == 1
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@example(heat=[0.0, 1.0e10, 3.0e10, 2.0e10, 5.0e10, 0.0, 4.0e10, 4.5e10], split=3)
+@example(heat=[0.0, 1.0e10, 3.0e10, 2.0e10, 5.0e10, 0.0, 4.0e10, 4.5e10], split=5)
+@given(
+    heat=hs.lists(hs.just(0.0) | hs.floats(1.0, 1.0e11), min_size=3, max_size=12),
+    split=hs.integers(1, 10),
+)
+def test_the_heat_of_the_remnants_does_not_depend_on_the_number_of_calls(heat, split):
+    """The sum of the call takes the largest heat of each remnant once: a path in 2 calls, where
+    the second one starts from the last state of the first one, gives the sum of 1 call."""
+    heat, split = np.array([0.0, *heat]), min(split, len(heat) - 1)
+    largest = [max(run) for on, run in groupby(heat, bool) if on]
+    calls = []
+    for nodes in (slice(None), slice(0, split + 1), slice(split, None)):
+        second = len(calls) == 2
+        s = _remnant_solver(
+            heat, saved=calls[1].lid_remnant_heat if second else 0.0, nodes=nodes
+        )
+        s._compute_step_energy_integrals()
+        calls.append(s._solution)
+    one, first, last = calls
+    assert one.lid_lost == first.lid_lost + last.lid_lost == len(largest)
+    assert one.lid_lost_heat == pytest.approx(sum(largest), rel=1.0e-12)
+    both = first.lid_lost_heat + last.lid_lost_heat
+    assert both == pytest.approx(sum(largest), rel=1.0e-12)
+
+
+@pytest.mark.parametrize('chunk', [4, 2048])
+@pytest.mark.parametrize('bad', [np.nan, np.inf, -0.2, 1.3, 'shape'])
+def test_a_bad_batch_weight_is_replaced_by_the_numpy_weight(monkeypatch, caplog, chunk, bad):
+    """The batch gives a weight that is not finite or not in [0, 1] at the last node of the first
+    chunk, or an array of a wrong shape, and the largest other weight (0.93) at node 70: the
+    chunk takes the NumPy weights with a warning, so node 3 gives its true 0.95."""
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    t, y = _lid_nodes()
+    w = np.full(t.size, 0.1)
+    w[3], w[70] = 0.95, 0.93
+    s = _lid_batch_solver()
+    del s._lid_weights_of
+    now = {}
+    s._dSdt_single = lambda tn, yn: now.update(w=w[np.searchsorted(t, tn)])
+    s._lid_weight_now = lambda: now['w']
+
+    def batch(tc, yc):
+        k = np.searchsorted(t, tc)
+        return w[k][:, None] if bad == 'shape' else np.where(k == 3, bad, w[k])
+
+    s._cvode_lid_weights_batch = batch
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    s._compute_step_energy_integrals()
+    assert sol.lid_weight_max == 0.95
+    assert 'batch lid weights failed' in caplog.text
+
+
+@pytest.mark.parametrize('weight', [0.0, 1.0, 1.0 + 1e-10])
+def test_a_batch_weight_at_an_end_of_its_range_is_kept(caplog, weight):
+    """A weight of 0 (no lid) or 1 (full lid), to round-off, is valid: the batch result is used
+    as it is, with no warning and no NumPy evaluation."""
+    t, y = _lid_nodes()
+    s = _lid_batch_solver()
+    del s._lid_weights_of
+    s._dSdt_single, s._lid_weight_now = lambda tn, yn: None, lambda: np.nan
+    s._cvode_lid_weights_batch = lambda tc, yc: np.full(tc.size, weight)
+    np.testing.assert_array_equal(s._lid_weights_of(t, y), np.full(t.size, weight))
+    assert 'batch lid weights failed' not in caplog.text
+
+
+@pytest.mark.parametrize('weight', [np.nan, 0.5])
+def test_a_weight_that_is_not_a_number_stays_visible(monkeypatch, weight):
+    """When the NumPy weight of an accepted state is not a number, the largest weight of the call
+    is not one either; the weights of the chunks before and after it do not hide it."""
+    monkeypatch.setattr(st, 'CHUNK', 4)
+    t, y = _lid_nodes()
+    w = np.full(t.size, 0.1)
+    w[5] = weight
+    s = _lid_batch_solver(weights=lambda tc, yc: w[np.searchsorted(t, tc)])
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    s._compute_step_energy_integrals()
+    np.testing.assert_equal(sol.lid_weight_max, weight)
+
+
+@pytest.mark.parametrize('raises', [True, False])
+def test_the_energy_check_of_a_node_records_its_error_and_keeps_the_counters(raises):
+    """The energy residual of node 40 needs the heat flows of its state. When that evaluation
+    raises, ``add`` returns, so that no error leaves a CVODE callback, and the call raises it at
+    its end; in both cases the cache counters of the solver are those before."""
+    t, y = _lid_nodes()
+    s = _lid_batch_solver()
+    s._area_flat, s._lid_area = np.ones(3), 1.0
+    rates = SimpleNamespace(F_fluid=0.0, dE=0.0, ddelta=0.0)
+    s._lid_last = SimpleNamespace(rates=rates, H_f=0.0)
+
+    def rhs(tn, yn):
+        s.state._pb_cache_hits += 7
+        s.state._heat_flux = np.full(3, 1e18)
+        if raises and tn == t[40]:
+            raise FloatingPointError(f'no state at {tn:.3f}')
+
+    s._dSdt_single = rhs
+    s._step_powers_batch = lambda tc, yc: np.where(
+        (tc == t[40])[:, None] & (np.arange(8) == 6), 10.0, 0.0
+    )
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    stream = st.EnergyQuadrature(s)
+    stream.add(t, y)
+    assert s.state._pb_cache_hits == 0
+    if raises:
+        with pytest.raises(FloatingPointError, match=f'no state at {t[40]:.3f}'):
+            stream.result(sol)
+    else:
+        assert not stream.errors
+
+
+@pytest.mark.parametrize('column', [0, 1, 2, 3])
+def test_the_lid_energy_check_takes_the_largest_of_the_4_powers(column):
+    """The residual of the lid energy is compared with the largest of the surface, CMB,
+    radiogenic and tidal powers, whichever it is, and with 1 W at least. The limit itself
+    passes. Without heat flows inside the column twice the limit fails, and a residual that is
+    not a number fails too."""
+    P = np.zeros((4, 7))
+    P[:, column] = -4.0e12, 4.0e12, 4.0e12, 0.0
+    P[:, 6] = (
+        np.array([1.0, -1.0, 2.0, 1.0]) * st.LID_ENERGY_TOL * [4.0e12, 4.0e12, 4.0e12, 1.0]
+    )
+    rates = SimpleNamespace(F_fluid=0.0, dE=0.0, ddelta=0.0)
+    solver = SimpleNamespace(
+        _dSdt_single=lambda t, y: None,
+        state=SimpleNamespace(_heat_flux=np.zeros(3)),
+        _area_flat=np.ones(3),
+        _lid_area=1.0,
+        _lid_last=SimpleNamespace(rates=rates, H_f=1.0),
+    )
+    t, y = np.arange(4.0), np.zeros((2, 4))
+    for rows, step in ((slice(0, 4), 2), ([0, 1, 3], None)):
+        quad = SimpleNamespace(s=solver, errors={})
+        quad._fail = lambda kind, exc, quad=quad: quad.errors.update({kind: exc})
+        st.EnergyQuadrature._check_lid_energy(quad, t[rows], y[:, rows], P[rows], 10)
+        assert set(quad.errors) == (set() if step is None else {'lid_energy'})
+        if step is not None:
+            assert f'at step {10 + step}, ' in str(quad.errors['lid_energy'])
+    P[0, 6], quad = np.nan, SimpleNamespace(s=solver, errors={})
+    quad._fail = lambda kind, exc: quad.errors.update({kind: exc})
+    st.EnergyQuadrature._check_lid_energy(quad, t[:1], y[:, :1], P[:1], 0)
+    assert 'lid_energy' in quad.errors
 
 
 def test_with_two_output_points_every_step_of_the_call_waits_for_its_end():

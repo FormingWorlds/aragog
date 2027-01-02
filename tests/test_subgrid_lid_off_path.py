@@ -41,9 +41,10 @@ def reference():
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize(('rheology', 'jax'), CASES, ids=[case_name(*c) for c in CASES])
-def test_lid_off_path_equals_the_base(mass_from_tables, reference, rheology, jax):
+def test_lid_off_path_equals_the_base(mass_from_tables, reference, caplog, rheology, jax):
     """Off by default, the lid leaves the mesh, the right-hand side and a short solve as they
-    were on the base commit, without and with the solid rheology, on both Jacobian paths."""
+    were on the base commit, without and with the solid rheology, on both Jacobian paths, and a
+    JAX case takes its energy powers from JAX."""
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
@@ -53,6 +54,7 @@ def test_lid_off_path_equals_the_base(mass_from_tables, reference, rheology, jax
         pytest.importorskip('equinox')
     got = probe(rheology, jax, EOS_DIR, {'lid_params': None} if jax else None)
     name = case_name(rheology, jax)
+    assert 'batch step powers evaluation failed' not in caplog.text
 
     def ref(key):
         return reference[f'{name}/{key}']
@@ -63,7 +65,7 @@ def test_lid_off_path_equals_the_base(mass_from_tables, reference, rheology, jax
     assert got['t'][-1] == pytest.approx(float(ref('t')[-1]), rel=1e-12)
     np.testing.assert_allclose(got['y_end'], ref('y_end'), rtol=1e-9, atol=0)
     if jax:
-        assert int(got['jax_rhs_calls'][0]) > 0
+        assert int(got['jax_rhs_calls'][0]) > 0 and int(got['batch_calls'][0]) > 0
         assert int(ref('jax_rhs_calls')[0]) > 0
     else:
         assert int(got['jax_rhs_calls'][0]) == 0

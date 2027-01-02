@@ -1,6 +1,6 @@
 # A crust on the magma ocean
 
-In this tutorial you switch on the sub-grid surface lid, run a short cooling step of a mantle whose top cell has started to freeze, and read the crust from the solver output. You then follow the crust for a few years and see it thicken as the square root of time.
+A coarse mesh gets the heat loss of a freezing surface wrong, and the sub-grid surface lid corrects this. In this tutorial you switch on the lid and run a short cooling step of a mantle whose top cell has started to freeze. You read the crust from the solver output and compare the run with one without the lid. You then follow the crust for a few years and see it thicken as the square root of time.
 
 ## What you will learn
 
@@ -9,6 +9,7 @@ In this tutorial you switch on the sub-grid surface lid, run a short cooling ste
 - How to read the crust thickness and its temperatures from `SolverOutput`.
 - How the lid runs on a constant-property column under a fixed surface temperature, and how to check its energy.
 - How the open part of the surface follows the atmosphere in a call.
+- How the crust goes on into the mesh once it is thicker than the top cell.
 
 ## What you need
 
@@ -210,32 +211,35 @@ The miss falls as the solver tolerance falls, to 5.47 × 10⁻⁶, 2.39 × 10⁻
 
 ## 5. The open part follows the atmosphere
 
-With a prescribed flux, `outer_boundary_condition = 4`, the boundary value is the flux $F_\mathrm{atm}$ (W/m²) that the atmosphere takes from the surface in one call. A lid of weight $w$ covers the part $w$ of the surface. In the rest, the open part, the melt meets the atmosphere. By default the open part carries $(1 - w) F_\mathrm{atm}$ for the whole call. Four settings make it follow the melt below it, as the atmosphere would (see [The open part within a call](../Explanations/surface_lid.md#the-open-part-within-a-call)). Set all 4 or none; a partial set is refused. The settings are:
+With a prescribed flux, `outer_boundary_condition = 4`, the boundary value is the flux $F_\mathrm{atm}$ (W/m²) that the atmosphere takes from the surface. A lid of weight $w$ covers the fraction $w$ of the surface. In the rest, the open part, the melt meets the atmosphere. By default the open part carries $(1 - w) F_\mathrm{atm}$ for the whole call. Four settings let the surface follow the melt and the lid instead (see [The open part within a call](../Explanations/surface_lid.md#the-open-part-within-a-call)). Set all 4 or none; a partial set is refused. The settings are:
 
-- `open_lid_flux`, $L$ (W/m²): the lid flux of the last atmosphere balance.
 - `open_surface_slope`, $F'$ (W/m²/K): the extra atmosphere flux per K of surface warming.
-- `open_skin_conductance`, $G$ (W/m²/K): the conduction from the melt to the open surface.
-- `open_lid_conductance`, $G_l$ (W/m²/K): the conduction of the lid.
+- `open_skin_conductance`, $G$ (W/m²/K): the conductance from the melt to the open surface, through a thin surface layer called the *skin*.
+- `open_lid_flux` (W/m²) and `open_lid_conductance` (W/m²/K): the flux and the conductance of the lid in the last atmosphere solve. The solver takes both from the state of the lid and does not use these values, so 0 is a valid choice.
 
-The open part per total area is then $A_\mathrm{open} = F_\mathrm{atm} - w L + (1 - w)\, G_\mathrm{eff}(w)\, \Delta T_m$, with $G_\mathrm{eff}(w) = G F' / (F' + w G_l + (1 - w) G)$. $\Delta T_m$ (K) is the rise since the call start of $T_m$, the top-node temperature but at least the lid base temperature.
+The planet then loses $F_\mathrm{atm} + F' (T_s - T_\mathrm{ref})$. $T_s$ (K) is the surface temperature that the lid and the open melt share, and $T_\mathrm{ref}$ (K) is its value in the last atmosphere solve, the setting `surface_temperature`.
 
-These settings need `lid_mush_base = true`, and with it the solid rheology. `surface_temperature` holds the lid surface at 500 K. `run_open` turns the configuration of step 1 into a shell 25 km thick and starts it just above the solidus, at 559.5 J/kg/K. A call of length 0 gives the start state, and from it $G_l$ and $L = F_s$, the heat the lid conducts to its surface. $G$ = 200 W/m²/K is a skin of conductivity 2 W/m/K and thickness 1 cm, and $F' = 4 \sigma T^3$ = 28.4 W/m²/K is the slope of a black surface at the held 500 K, with $\sigma$ the Stefan-Boltzmann constant.
+These settings need `lid_mush_base = true`, and with it the solid rheology. `run_open` turns the configuration of step 1 into a shell 25 km thick and starts it just above the solidus, at 559.5 J/kg/K. The atmosphere of this example is empty: the surface radiates as a black body, $\sigma T_s^4$, with $\sigma$ the Stefan-Boltzmann constant. Its slope is $F' = 4 \sigma T_s^3$. The start must be in balance, as after an atmosphere solve:
+
+1. A call of length 0 gives the melt temperature.
+2. `brentq` finds the surface temperature at which the skin conducts what the surface radiates.
+
+$G$ = 200 W/m²/K is a skin of conductivity 2 W/m/K and thickness 1 cm.
 
 ```python
-from aragog import surface_lid
+from scipy.optimize import brentq
 
-F_atm = 5000.0  # W/m^2: the flux the atmosphere takes from the surface in this call
+SIGMA = 5.670374419e-8  # W/m^2/K^4
 S_start = 559.5  # J/kg/K: the whole shell, just above the solidus of the top cell
 G = 200.0  # W/m^2/K: a skin of 2 W/m/K over 1 cm
-Fp = 4 * 5.670374419e-8 * 500.0**3  # W/m^2/K: the slope of a black surface at 500 K
 
 
-def run_open(end_yr, fields=None):
-    lines = 'lid_mush_base = true\nsurface_temperature = 500.0\n'
+def run_open(end_yr, T_s, fields=None):
+    lines = f'lid_mush_base = true\nsurface_temperature = {T_s!r}\n'
     lines += ''.join(f'{name} = {value!r}\n' for name, value in (fields or {}).items())
     text = (
         config.replace('= 1        # grey-body surface', '= 4        # prescribed flux')
-        .replace('outer_boundary_value = 0\n', f'outer_boundary_value = {F_atm}\n')
+        .replace('outer_boundary_value = 0\n', f'outer_boundary_value = {SIGMA * T_s**4!r}\n')
         .replace('inner_radius = 3480000', 'inner_radius = 6346000')  # a shell 25 km thick
         .replace('[boundary_conditions]\n', '[boundary_conditions]\n' + lines)
     )
@@ -248,50 +252,137 @@ def run_open(end_yr, fields=None):
     return solver.get_state()
 
 
-def lid_loss(out):
-    """F_s [W/m^2]: the lid conducts from its base to its held surface."""
-    return out.lid_conductance * (out.lid_T_base - out.lid_T_surface)
-
-
-start = run_open(0.0)  # a call of length 0: the start state
-L, G_lid = lid_loss(start), start.lid_conductance
-T_m0 = max(start.T_basic[-1], start.lid_T_base)
+T_m = run_open(0.0, 1000.0).T_basic[-1]  # K: a call of length 0 gives the melt temperature
+T_s = brentq(lambda T: SIGMA * T**4 - G * (T_m - T), 300.0, T_m)  # K: the surface in balance
+F_atm, Fp = SIGMA * T_s**4, 4 * SIGMA * T_s**3
 fields = dict(
-    open_lid_flux=L, open_surface_slope=Fp, open_skin_conductance=G, open_lid_conductance=G_lid
+    open_lid_flux=0.0, open_surface_slope=Fp, open_skin_conductance=G, open_lid_conductance=0.0
 )
-print(f'start: w = {start.lid_weight:.3f}, L = {L:.1f} W/m^2, G_l = {G_lid:.2f} W/m^2/K')
-print(f'loss at the start: {run_open(0.0, fields).heat_flux[-1]:.1f} W/m^2 with the fields, '
-      f'{start.heat_flux[-1]:.1f} W/m^2 without')
+start = run_open(0.0, T_s, fields)
+print(f'start: melt {T_m:.1f} K, surface {T_s:.1f} K, loss {start.heat_flux[-1] / 1e3:.2f} kW/m^2')
 for t in (0.1, 0.3):
-    on, off = run_open(t, fields), run_open(t)
-    w, dT_m = on.lid_weight, max(on.T_basic[-1], on.lid_T_base) - T_m0
-    A_open = on.heat_flux[-1] - w * lid_loss(on)
-    want = surface_lid.open_part_total(w, F_atm, L, Fp, G, G_lid, dT_m)
-    response = (1 - w) * surface_lid.open_conductance(w, Fp, G, G_lid) * dT_m
-    print(f't = {t} yr: w = {w:.3f}, dT_m = {dT_m:.3f} K')
-    print(f'  open part {A_open:.1f}, formula {want:.1f}, response {response:.1f} W/m^2')
-    A_off = off.heat_flux[-1] - off.lid_weight * lid_loss(off)
-    A_row = (1 - off.lid_weight) * F_atm
-    print(f'  without the fields: open part {A_off:.1f}, (1 - w) F_atm {A_row:.1f} W/m^2')
-    assert abs(A_open - want) < 1e-6 * abs(want)
+    on, off = run_open(t, T_s, fields), run_open(t, T_s)
+    loss, want = on.heat_flux[-1], F_atm + Fp * (on.lid_T_surface - T_s)
+    print(f't = {t} yr: melt {on.T_basic[-1]:.1f} K, surface {on.lid_T_surface:.1f} K, '
+          f'lid weight {on.lid_weight:.3f}')
+    print(f'  loss {loss / 1e3:.2f}, tangent {want / 1e3:.2f}, '
+          f'black surface {SIGMA * on.lid_T_surface**4 / 1e3:.2f} kW/m^2')
+    print(f'  without the fields: loss {off.heat_flux[-1] / 1e3:.2f} kW/m^2')
+    assert abs(loss - want) < 1e-9 * F_atm
 ```
 
 The output:
 
 ```text
-start: w = 0.129, L = 7522.9 W/m^2, G_l = 8.00 W/m^2/K
-loss at the start: 5000.0 W/m^2 with the fields, 5325.7 W/m^2 without
-t = 0.1 yr: w = 0.149, dT_m = -0.201 K
-  open part 3874.0, formula 3874.0, response -4.8 W/m^2
-  without the fields: open part 4246.6, (1 - w) F_atm 4246.6 W/m^2
-t = 0.3 yr: w = 0.195, dT_m = -0.584 K
-  open part 3518.5, formula 3518.5, response -14.0 W/m^2
-  without the fields: open part 3988.6, (1 - w) F_atm 3988.6 W/m^2
+start: melt 1455.2 K, surface 1075.6 K, loss 75.90 kW/m^2
+t = 0.1 yr: melt 1451.9 K, surface 1074.1 K, lid weight 0.001
+  loss 75.49, tangent 75.49, black surface 75.49 kW/m^2
+  without the fields: loss 75.85 kW/m^2
+t = 0.3 yr: melt 1446.7 K, surface 843.9 K, lid weight 0.930
+  loss 10.49, tangent 10.49, black surface 28.76 kW/m^2
+  without the fields: loss 45.56 kW/m^2
 ```
 
-What to look at. With the fields, the planet starts the call at $F_\mathrm{atm}$, 5000 W/m². Without them it loses more, because the thin lid conducts 7523 W/m² over its part. The melt at the top then cools by 0.20 K and 0.58 K. The open part of the run equals the formula at both states. Its response is negative and small, -4.8 and -14.0 W/m²: a cooler melt warms the surface less, so the atmosphere takes less. Most of the drop of the open part comes from the term $w L$, which grows as $w$ rises. Without the fields the open part stays at $(1 - w) F_\mathrm{atm}$ and does not see the melt; that run reaches other states, so its weights differ.
+What to look at. After 0.1 years the melt has cooled by 3.3 K and the surface by 1.5 K, so the planet loses about 0.4 kW/m² less than at the start. The line through the start (`tangent` in the output) and the black surface agree there to 0.01 kW/m². Without the 4 settings the loss does not see the melt and falls by only 0.05 kW/m².
+
+After 0.3 years the lid covers 93 % of the surface, which has cooled to 844 K. The loss still lies on the line, but a black surface at 844 K loses 28.76 kW/m², 2.7 times the 10.49 kW/m² of the line. The line is good near its start only. A run that closes its lid needs shorter calls, with a new atmosphere solve after each one.
+
+## 6. A crust thicker than the top cell
+
+What does `lid_delta` measure once the crust fills the top cell? With `lid_mush_base` the lid stays in the top cell, and the solid cells below it carry the rest of the crust, so `lid_delta` is then a part of the crust and not its depth (see [A crust thicker than the top cell](../Explanations/surface_lid.md#a-crust-thicker-than-the-top-cell)). To see this in a short run, `run_crust` makes the shell 5 km thick, so that a cell is 556 m thick, switches the convection off and starts every cell 2 J/kg/K above its solidus, with almost no melt left to freeze.
+
+The front lies in the first cell from the top that still holds melt. Read its depth from the number $n$ of solid cells above that cell:
+
+- For $n = 0$ the crust is the lid, and the front depth is `lid_delta`.
+- For $n$ of 1 or more, part of the next cell is frozen. With $X$ \[J/kg/K\] the entropy of a cell above its solidus, that fraction is $x = 1 - X_\mathrm{front} / X_\mathrm{below}$. This needs melt in the cell below the front, which the example checks.
+
+```python
+def run_crust(end_yr):
+    text = (
+        config.replace('inner_radius = 3480000', 'inner_radius = 6366000')  # a shell 5 km thick
+        .replace('equilibrium_temperature = 255', 'equilibrium_temperature = 500')
+        .replace('convection = true', 'convection = false')
+        .replace('tol = 1e-8', 'tol = 1e-6')
+        .replace('subgrid_lid = true ', 'lid_mush_base = true\nsubgrid_lid = true ')
+    )
+    Path('crust.toml').write_text(text + '\n[phase_solid.rheology]\nenabled = true\n')
+    solver = EntropySolver.from_file(filename='crust.toml', eos_dir=eos_dir)
+    solver.parameters.solver.end_time = end_yr
+    solver.initialize()
+    P = np.ravel(solver.evaluator.mesh.staggered_pressure)
+    S_sol = solver.entropy_eos.solidus_entropy(P)
+    solver.set_initial_entropy(S_sol + 2.0)  # J/kg/K
+    solver.solve()
+    return solver.get_state(), S_sol
+
+
+for t in (250.0, 1250.0):
+    out, S_sol = run_crust(t)
+    X = (out.S_final - S_sol)[::-1]  # J/kg/K above the solidus, top cell first
+    depth = out.r_basic[-1] - out.r_basic[::-1]  # m, cell faces from the surface down
+    n = int(np.flatnonzero(X > 0.0)[0])  # solid cells above the front
+    assert X[n + 1] > 0.0, 'no melt below the front'
+    x = np.clip(1 - X[n] / X[n + 1], 0.0, 1.0)
+    front = depth[n] + x * (depth[n + 1] - depth[n]) if n else out.lid_delta
+    print(f't = {t:.0f} yr: lid {out.lid_delta:.0f} m, solid cells {n}, front {front:.0f} m deep')
+    print(f'  surface flux {out.heat_flux[-1]:.2f} W/m^2, rest of the top cell {out.T_stag[-1]:.0f} K')
+```
+
+The output (about 65 s):
+
+```text
+t = 250 yr: lid 320 m, solid cells 0, front 320 m deep
+  surface flux 29.13 W/m^2, rest of the top cell 1440 K
+t = 1250 yr: lid 444 m, solid cells 1, front 747 m deep
+  surface flux 12.35 W/m^2, rest of the top cell 1411 K
+```
+
+What to look at. At 250 years the crust is the lid alone. The rest of the top cell is at its solidus, 1440 K. At 1250 years the lid stands at its stop, 0.8 of the top cell or 444 m. The rest of the top cell is rock and has cooled to 1411 K, and the front lies in the second cell, 747 m deep. The front has moved 2.3 times deeper in 5 times the time, close to the factor $\sqrt{5}$ = 2.24 of a crust that grows with the square root of time, as in step 3, although it has left the top cell. The flux falls by a factor of 2.4.
+
+## 7. Let the melt supply set the growth rate
+
+Use the configuration from step 1 with the solid rheology and gravitational separation.
+This example compares the two limits for the fraction of crystals that stay on the lid.
+The [heat balance](../Explanations/surface_lid.md#heat-and-melt-supplied-to-the-crust) uses the same mass flux of melt as the column.
+
+```python
+def run_supply(share):
+    text = (
+        config.replace('[boundary_conditions]\n', '[boundary_conditions]\n'
+                       'lid_mush_base = true\nlid_base_supply = true\n'
+                       f'lid_crystal_retention = {share}\n')
+        .replace('[phase_mixed]\n', '[phase_mixed]\nseparation_viscosity = "melt"\n')
+        .replace('gravitational_separation = false', 'gravitational_separation = true')
+        .replace('inner_radius = 3480000', 'inner_radius = 6366000')
+    )
+    Path('supply.toml').write_text(text + '\n[phase_solid.rheology]\nenabled = true\n')
+    column = EntropySolver.from_file(filename='supply.toml', eos_dir=eos_dir)
+    column.parameters.solver.end_time = 0.01
+    column.initialize()
+    pressure = np.ravel(column.evaluator.mesh.staggered_pressure)
+    column.set_initial_entropy(column.entropy_eos.solidus_entropy(pressure) + 20.0)
+    column.solve()
+    return column.get_state()
+
+
+for share in (0.0, 1.0):
+    state = run_supply(share)
+    print(f'retained {share:.1f}: lid {state.lid_delta:.3f} m, limit over melt {state.lid_stop_with_melt}')
+```
+
+The output (about 12 s):
+
+```text
+retained 0.0: lid 1.647 m, limit over melt False
+retained 1.0: lid 1.647 m, limit over melt False
+```
+
+The flag is true when the thickness limit stops the growth of a lid over melt.
+Both fractions give the same thickness after 0.01 yr: the top cell holds less than 1% melt, and at this fraction no melt rises to the lid.
+For an example where retention affects the speed, see [growth after closure](../Validation/surface_lid.md#growth-after-the-lid-closes).
+Use this short calculation to check the settings. The early thickness depends on the [top cell width](../Explanations/surface_lid.md#limits-of-a-supply-estimate).
 
 ## What next
 
-- [Surface lid](../Explanations/surface_lid.md) explains the two lid states, the profile and the hand-over to the mesh.
+- [Surface lid](../Explanations/surface_lid.md) explains the two lid states, the profile, the hand-over to the mesh and the crust that is thicker than the top cell.
 - [Surface lid validation](../Validation/surface_lid.md) compares the lid with textbook solutions.

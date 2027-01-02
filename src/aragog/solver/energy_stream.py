@@ -31,6 +31,8 @@ import numpy.typing as npt
 from scipy.constants import Julian_year as SECS_PER_YEAR
 
 from aragog import surface_lid as _lid
+from aragog.lid_balance import LidFluxError
+from aragog.solver.lid_remnant import RemnantLedger
 
 if TYPE_CHECKING:
     from aragog.solver.entropy_solver import EntropySolver
@@ -674,7 +676,14 @@ class CMBLedger:
 
 
 # The checks of a call in the order a stored trace raised them; each keeps its first error.
-_ORDER = ('rheo_range', 'lid_table', 'lid_floor', 'lid_thickness', 'loop', 'core')
+_STEP_CHECKS = ('lid_table', 'lid_thickness', 'loop', 'lid_energy')
+_ORDER = ('rheo_range', *_STEP_CHECKS, 'core')
+
+# Largest power [-] the lid of the mush base can lose or gain at an accepted state, relative to
+# the largest boundary or source power.
+LID_ENERGY_TOL = 1.0e-6
+# Round-off [-] of that balance relative to the sum of the heat flows through all nodes.
+_ROUND_OFF = 16.0 * np.finfo(float).eps
 
 
 class EnergyQuadrature:
@@ -706,6 +715,7 @@ class EnergyQuadrature:
         self.span_s = 0.0
         self.first = self.last = None  # (t, y, change) of the first and last node
         self.grown_max = self.w_max = -math.inf
+        self.lid_stop_with_melt = False
         self.core_heat = 0.0
         self.core_tol = 0.0
         self.last_batch = self.used_batch = False
@@ -722,6 +732,7 @@ class EnergyQuadrature:
         self.first = (float(t[0]), y[:, 0].copy(), None if change is None else change[:, 0])
         self.n_lid = bool(s._n_lid)
         if self.n_lid:
+            self.remnant = RemnantLedger(s)
             self.cap = _lid.LID_CAP_FRAC * s._lid_h_top
             self.lid_lo = min(s._lid_delta_lo, float(y[-2, 0]))
         self.budget = getattr(s, '_core_module_budget', None)
@@ -772,6 +783,12 @@ class EnergyQuadrature:
             elif self._want('loop'):
                 self.last_batch = False
                 P, w = self._loop(t, y, n0)
+            if self.n_lid and s._lid_mush and P is not None:
+                self._check_lid_energy(t, y, P, n0)
+            if self.n_lid and w is not None:
+                self.remnant.add(t, y, P[:, 7], w)
+        except Exception as exc:  # raised after the solve, never inside a CVODE callback
+            self._fail('loop', exc)
         finally:
             s.state._pb_cache_hits, s.state._pb_cache_misses = counters
         if self.errors:
@@ -791,18 +808,25 @@ class EnergyQuadrature:
                 self.ledger.add(t, y, p=P[:, 1])
         self._sum(t, change, P, c_eff)
         if w is not None:
-            self.w_max = max(self.w_max, float(np.max(w)))
+            self.w_max = float(np.max(np.r_[self.w_max, w]))  # NaN stays NaN
 
     def _batch_powers(self, t, y, n0) -> npt.NDArray | None:
         s = self.s
         try:
             P = s._step_powers_batch(t, y)
-            if P.shape != (t.size, 7):
-                raise ValueError(
-                    f'Expected batch step powers shape ({t.size}, 7), got {P.shape}'
-                )
+            shape = t.size, 7 + self.n_lid
+            if P.shape != shape:
+                raise ValueError(f'Expected batch step powers shape {shape}, got {P.shape}')
             if not np.isfinite(P).all():
                 raise ValueError('Batch step powers returned non-finite values (NaN or Inf)')
+            if self.n_lid:  # column 7: > 0 refused lid, < 0 minus the remnant heat [J/m²]
+                bad = np.flatnonzero(P[:, 7] > 0.0)
+                if bad.size:
+                    raise LidFluxError(f'Lid heat balance failed at t={t[bad[0]]:.12g} yr')
+                P[:, 7] *= -1.0
+        except LidFluxError:
+            self._loop(t, y, n0)  # keeps the error of the NumPy checks, which names the state
+            raise
         except Exception as exc:
             s._warn_once(
                 'batch_powers_failed',
@@ -823,10 +847,10 @@ class EnergyQuadrature:
         return P
 
     def _loop(self, t, y, n0):
-        """Powers and lid weights at each node with the per-node checks; (None, None) after a
-        failed check."""
+        """Powers (with a lid also its heat outside the profile) and lid weights at each node with
+        the per-node checks; (None, None) after a failed check."""
         s = self.s
-        rows, weights = [], []
+        rows, weights, outside = [], [], np.zeros(t.size)
         try:
             for k in range(t.size):
                 tk, yk = float(t[k]), y[:, k]
@@ -837,13 +861,41 @@ class EnergyQuadrature:
                 rows.append(s._step_powers(tk, yk))
                 weights.append(s._lid_weight_now())
                 if s._n_lid and s._lid_active:
-                    s._check_lid_step(self.lid_lo, n0 + k, tk)
+                    outside[k] = s._check_lid_step(self.lid_lo, n0 + k, tk)
+                    if s._lid_supply is not None and s._lid_stop_with_melt(s._lid_last):
+                        self.lid_stop_with_melt = True
                 if self.check_rheo:
                     s._check_rheology_step_invariants(self.rheo, step_idx=n0 + k, time_yr=tk)
         except Exception as exc:  # raised after the solve, never inside a CVODE callback
             self._fail('loop', exc)
             return None, None
-        return np.array(rows), np.array(weights)
+        P = np.c_[rows, outside] if self.n_lid else np.array(rows)
+        return P, np.array(weights)
+
+    def _check_lid_energy(self, t, y, P, n0) -> None:
+        """The heat gained by the cells and the lid equals the boundary and source powers at
+        each accepted state, within ``LID_ENERGY_TOL`` of the largest of them, or within the
+        round-off of the heat flows inside the column, between its cells and between the lid and
+        the rest of its cell, where the boundaries carry almost none."""
+        s = self.s
+        scale = np.maximum(np.max(np.abs(P[:, :4]), axis=1), 1.0)
+        within_tol = np.abs(P[:, 6]) <= LID_ENERGY_TOL * scale  # False for NaN
+        for k in np.flatnonzero(~within_tol):
+            s._dSdt_single(float(t[k]), y[:, k])
+            inner = float(np.sum(np.abs(np.ravel(s.state._heat_flux) * s._area_flat)))
+            lid = s._lid_last
+            exchange = lid.rates.F_fluid, lid.rates.dE, lid.H_f * lid.rates.ddelta
+            inner += s._lid_area * float(np.sum(np.abs(exchange)))
+            if abs(P[k, 6]) <= _ROUND_OFF * inner:
+                continue
+            self._fail(
+                'lid_energy',
+                RuntimeError(
+                    f'lid invariant violated at step {n0 + k}, t={t[k]:.6e} yr: energy '
+                    f'residual {P[k, 6]:.6g} W against a power of {scale[k]:.6g} W'
+                ),
+            )
+            return
 
     def _batch_checks(self, t, y, n0) -> None:
         """The per-node checks of the batch path (the last-node checks run in ``result``)."""
@@ -873,19 +925,6 @@ class EnergyQuadrature:
                     f'S_f {S_f[k]:.6g} J/kg/K outside the lid heat table'
                 ),
             )
-        if s._lid_mush and self._want('lid_floor'):  # _check_lid_step's floor at every node
-            floor = s._lid_S_sol + _lid.LID_FLOOR_SLACK
-            bad = np.flatnonzero((d != 0.0) & (S_f < floor))
-            if bad.size:
-                k = int(bad[0])
-                self._fail(
-                    'lid_floor',
-                    RuntimeError(
-                        f'lid invariant violated at step {n0 + k}, t={t[k]:.6e} yr: top '
-                        f'cell entropy {S_f[k]:.6g} J/kg/K below the floor, solidus '
-                        f'{s._lid_S_sol:.6g} J/kg/K'
-                    ),
-                )
         cap, lo_bound = self.cap, s._lid_lo_bound(self.lid_lo)
         thin = (d != 0.0) & (d < lo_bound)
         bad = np.flatnonzero((d > cap * (1.0 + _LID_CAP_SLACK)) | thin)
@@ -900,6 +939,16 @@ class EnergyQuadrature:
                     f'{cap:.6g} m)'
                 ),
             )
+
+        if s._lid_supply is not None and not self.lid_stop_with_melt:
+            # The batch powers do not include the direction of the front at the upper limit.
+            near = d > cap - _lid.LID_CAP_WIDTH * s._lid_h_top
+            for k in np.flatnonzero(near & (S_f > s._lid_S_sol)):
+                s._dSdt_single(float(t[k]), y[:, k])
+                if s._lid_stop_with_melt(s._lid_last):
+                    s._check_lid_step(self.lid_lo, n0 + k, float(t[k]))
+                    self.lid_stop_with_melt = True
+                    break
 
     def _sum(self, t, change, P, c_eff) -> None:
         s = self.s
@@ -958,7 +1007,7 @@ class EnergyQuadrature:
             self._raise('rheo_range')
             if self.last_batch:
                 s._dSdt_single(t_last, y_last)
-            self._raise('lid_table', 'lid_floor', 'lid_thickness', 'loop')
+            self._raise(*_STEP_CHECKS)
             if self.last_batch:
                 if s._n_lid and s._lid_active:
                     s._check_lid_step(self.lid_lo, self.n - 1, t_last)
@@ -970,6 +1019,9 @@ class EnergyQuadrature:
             s.state._pb_cache_hits, s.state._pb_cache_misses = counters
         if self.n_lid:
             sol.lid_weight_max = self.w_max
+            if s._lid_supply is not None:
+                sol.lid_stop_with_melt = self.lid_stop_with_melt
+            self.remnant.report(sol, t_last, self.sums[0])
 
         state_heat = s._step_heat_content(
             s._stag_entropy(sol.y[:, 0]), s._stag_entropy(sol.y[:, -1])

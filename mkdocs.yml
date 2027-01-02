@@ -111,6 +111,7 @@ nav:
           - Core evolution: Reference/api/aragog.core.md
           - Rheology: Reference/api/aragog.rheology.md
           - Stagnant-lid rheology: Reference/api/aragog.rheology_lid.md
+          - Heat supplied to the crust: Reference/api/aragog.lid_supply.md
           - Surface lid: Reference/api/aragog.surface_lid.md
           - Separation flux: Reference/api/aragog.separation.md
       - CLI: Reference/cli.md

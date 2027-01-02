@@ -441,7 +441,7 @@ def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts
 
     def _eval_node(t_phys, y_phys):
         args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
-        return js.step_powers(t_phys, y_phys, args_tuple, core_bc_mode, aux)
+        return js.step_powers(t_phys, y_phys, args_tuple, core_bc_mode, aux, check_lid=True)
 
     boundary_params = data[1]
     return _over_states(_eval_node, t_chunk, Y_chunk, lid=boundary_params.lid is not None)
@@ -854,10 +854,11 @@ def build_jax_rhs_and_jacobian(
 
             Returns
             -------
-            ndarray, shape (n, 7)
+            ndarray, shape (n, 7), or (n, 8) with a lid
                 Powers in the order:
                 [-F_int*A_int, F_cmb*A_cmb, Q_radio, Q_tidal,
-                 Q_radio_cons, Q_tidal_cons, residual]
+                 Q_radio_cons, Q_tidal_cons, residual], then the miss of the lid heat
+                [J/m²] as in ``heat_fault``. A refused lid raises ``LidFluxError``.
             """
             t_arr = np.asarray(t_nodes, dtype=np.float64)
             if t_arr.ndim > 1:
@@ -879,12 +880,24 @@ def build_jax_rhs_and_jacobian(
                 )
 
             if n == 0:
-                return np.empty((0, 7), dtype=np.float64)
+                return np.empty((0, 7 if lid_params is None else 8), dtype=np.float64)
 
             def program(t, Y):
                 return powers_program(core_bc_mode, use_radio, t, Y, data, aux, consts)
 
-            return _in_chunks(program, C if lid_params is None else C_LID, t_arr, Y_arr)
+            result = _in_chunks(program, C if lid_params is None else C_LID, t_arr, Y_arr)
+            if lid_params is not None:
+                from aragog.lid_balance import LidFluxError
+
+                bad = np.flatnonzero(~(result[:, 7] <= 0.0))
+                if bad.size:
+                    i = bad[0]
+                    raise LidFluxError(
+                        f'Lid heat balance failed at t={t_arr[i]:.12g} yr: thickness '
+                        f'{Y_arr[-2, i]:.9g} m, heat {Y_arr[-1, i]:.9g} J/m², miss '
+                        f'{result[i, 7]:.6g} J/m² (inf: the fluxes)'
+                    )
+            return result
 
         rhs_fn.step_powers = step_powers
 
